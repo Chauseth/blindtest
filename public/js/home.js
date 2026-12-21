@@ -124,7 +124,7 @@ export function Create() {
           <p class="hint">Le premier à tout trouver gagne 1 point de plus.</p>`}
       </fieldset>
       <p class="error" role="alert">${error}</p>
-      <button class="btn main wide" disabled=${busy}>${busy ? 'Création…' : 'Créer la partie'}</button>
+      <button class="btn main wide" disabled=${busy || lists === null}>${busy ? 'Création…' : 'Créer la partie'}</button>
     </form>
   </main>`;
 }
