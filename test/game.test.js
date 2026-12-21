@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { COUNTDOWN, createGame, join, ownerAction, playerAction, tick, view } from '../src/game.js';
+import { COUNTDOWN, createGame, draw, join, ownerAction, playerAction, tick, view } from '../src/game.js';
 import { formatTime, guessTrack, matchAnswer, parseLinks, parseTime } from '../public/js/text.js';
 
 const TRACKS = [
@@ -92,6 +92,19 @@ test('sans animateur : correction, bonus, enchaînement et fin', () => {
   assert.equal(g.endsAt, 105000);
   tick(g, g.endsAt); tick(g, g.endsAt);
   assert.equal(g.phase, 'finished');
+});
+
+test('mélange de plusieurs listes : parts égales, sans doublon, sans redite', () => {
+  const list = (p, n) => Array.from({ length: n }, (_, i) => ({ videoId: `${p}${i}`, title: `${p}${i}` }));
+  const lists = [list('a', 100), list('b', 10), [...list('c', 10), { videoId: 'a0' }]];
+  const first = draw(lists, 15);
+  const share = (p, tracks) => tracks.filter((t) => t.videoId.startsWith(p)).length;
+  assert.equal(new Set(first.map((t) => t.videoId)).size, 15);
+  assert.ok(share('b', first) === 5 && share('a', first) >= 5, 'chaque liste compte autant');
+  const played = first.map((t) => t.videoId);
+  const second = draw(lists, 15, played);
+  assert.ok(second.every((t) => !played.includes(t.videoId)));
+  assert.equal(draw([list('a', 4)], 6, ['a0', 'a1']).length, 4, 'les anciens complètent quand il n’y a plus rien');
 });
 
 test('retour avec le même téléphone, pseudos uniques', () => {

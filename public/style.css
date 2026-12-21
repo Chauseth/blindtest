@@ -124,6 +124,12 @@ legend { font-weight: 800; font-size: 1.2rem; padding: 0; margin-bottom: .6rem; 
 .choice.on span { color: var(--ink); }
 .choice:has(:focus-visible) { outline: 3px solid var(--ink); outline-offset: 3px; }
 .check { display: flex; align-items: center; gap: .6rem; min-height: 44px; }
+.picklist { display: grid; }
+.picklist .check { border-bottom: 2px solid var(--line); min-height: 52px; cursor: pointer; }
+.picklist b { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.picklist span { color: var(--soft); white-space: nowrap; }
+.picklist .check:has(:disabled) { color: var(--soft); }
+.start-self { justify-self: start; }
 .stepper { display: flex; align-items: center; gap: .3rem; }
 .stepper span { flex: 1; padding-right: .5rem; }
 .stepper output { min-width: 3.2rem; text-align: center; font-weight: 800; font-size: 1.15rem; font-variant-numeric: tabular-nums; }
@@ -136,7 +142,7 @@ legend { font-weight: 800; font-size: 1.2rem; padding: 0; margin-bottom: .6rem; 
 .lists a:hover { background: #fff0c4; }
 .lists b { overflow-wrap: anywhere; }
 .lists span { color: var(--soft); white-space: nowrap; }
-.group { display: grid; gap: .7rem; margin-top: 1.5rem; }
+.group { justify-items: start; display: grid; gap: .7rem; margin-top: 1.5rem; }
 .group-code { font-weight: 800; font-size: 1.25rem; padding-right: .5rem; overflow-wrap: anywhere; }
 .saved { color: var(--soft); margin-left: auto; }
 input.title-input { font-size: 1.8rem; font-weight: 800; font-stretch: 85%; background: none; border-color: transparent transparent var(--line); border-radius: 0; padding-inline: 0; }

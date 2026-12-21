@@ -32,6 +32,7 @@ const VIDEOS = {
   aaaaaaaaaaa: { artist: 'Queen', title: 'Bohemian Rhapsody' },
   bbbbbbbbbbb: { artist: 'Stromae', title: 'Formidable' },
   ccccccccccc: { artist: 'Daft Punk', title: 'Get Lucky' },
+  eeeeeeeeeee: { artist: 'Angèle', title: 'Balance ton quoi' },
   ddddddddddd: {},
 };
 
@@ -94,7 +95,7 @@ async function hosted() {
   await makeList(host, 'liste');
   await host.goto(`${BASE}/creer`);
   await host.getByText('De chaque téléphone').click();
-  await host.getByLabel('Liste de musiques').selectOption({ index: 1 });
+  await host.getByLabel(/Soirée de Noël/).check();
   await host.getByText('Mélanger les morceaux').click();
   await host.shot('creer');
   await host.button('Créer la partie').click();
@@ -162,7 +163,22 @@ async function hosted() {
 async function auto() {
   const screen = await device('ecran');
   await makeList(screen);
+  // Un ami ajoute sa liste avec le lien du groupe, et la partie mélange les deux.
+  const group = await screen.evaluate(() => localStorage.getItem('bt:group'));
+  const friend = await phone('ami');
+  await friend.goto(`${BASE}/listes?groupe=${group}`);
+  await waitText(friend, 'Soirée de Noël');
+  await friend.shot('listes-telephone');
+  await friend.button('Nouvelle liste').click();
+  await friend.getByLabel('Nom de la liste').fill('Liste de Léa');
+  await friend.getByLabel('Ajouter des musiques').fill('https://youtu.be/eeeeeeeeeee');
+  await friend.button('Ajouter').click();
+  await friend.getByLabel('Artiste').first().waitFor();
+  await waitText(friend, 'Enregistré');
   await screen.button('Jouer cette liste').click();
+  await screen.getByLabel(/Liste de Léa/).check();
+  await waitText(screen, 'Il y en a 4 en tout');
+  await screen.shot('creer-melange');
   await screen.getByText('Personne', { exact: true }).click();
   await screen.button('Moins, Équipes').click();
   await screen.button('Moins, Équipes').click();
@@ -178,7 +194,7 @@ async function auto() {
   await ana.locator('.timer').waitFor();
   await screen.waitForFunction(() => window.yt?.state === 1);
   assert.equal(await ana.evaluate(() => !!window.yt), false, 'pas de lecteur sur les téléphones');
-  assert.doesNotMatch(await screen.content(), /TITRE SECRET|Bohemian|Formidable|Lucky/);
+  assert.doesNotMatch(await screen.content(), /TITRE SECRET|Bohemian|Formidable|Lucky|Balance/);
   const { title, artist } = VIDEOS[(await yt(screen)).id];
   const answer = async (page, text) => { await page.getByLabel('Ta réponse').fill(text); await page.button('Envoyer').click(); };
   await answer(bob, 'nimporte quoi');
@@ -190,7 +206,7 @@ async function auto() {
   await waitText(ana, 'Et en premier');
   await waitText(screen, title);
   await screen.shot('auto-reponse');
-  await waitText(screen, 'Morceau 2 sur 3');
+  await waitText(screen, 'Morceau 2 sur 4');
   await screen.locator('.timer').waitFor();
   await screen.button('Pause').click();
   await waitText(ana, 'Pause');
