@@ -1,5 +1,5 @@
 import { DurableObject } from 'cloudflare:workers';
-import { clean, cleanTracks, createGame, join, nextDeadline, ownerAction, playerAction, tick, view } from './game.js';
+import { clean, cleanTracks, createGame, draw, int, join, nextDeadline, ownerAction, playerAction, tick, view } from './game.js';
 
 const LETTERS = 'BCDFGHJKLMNPQRSTVWXZ';
 const ROOM_TTL = 24 * 3600 * 1000;
@@ -65,22 +65,26 @@ export default {
 
 async function createRoom(data, env) {
   if (!data) return fail('Demande illisible.');
-  let tracks = [];
-  if (data.group && data.listId) {
+  let lists = [];
+  const ids = Array.isArray(data.listIds) ? [...new Set(data.listIds.map(String))].slice(0, 100) : [];
+  if (ids.length) {
     const key = groupKey(data.group);
-    const list = key && await env.GROUPS.get(env.GROUPS.idFromName(key)).get(String(data.listId));
-    if (!list) return fail('Liste introuvable.', 404);
-    tracks = list.tracks;
+    const found = key ? await env.GROUPS.get(env.GROUPS.idFromName(key)).many(ids) : [];
+    if (found.length !== ids.length) return fail('Une des listes n’existe plus. Recharge la page.', 404);
+    lists = found.map((l) => l.tracks);
   }
   if (data.mode === 'auto') {
-    tracks = tracks.filter((t) => t.title || t.artist);
-    if (!tracks.length) return fail('Sans animateur, il faut une liste avec au moins un titre ou un artiste rempli.');
+    lists = lists.map((tracks) => tracks.filter((t) => t.title || t.artist));
+    if (!lists.flat().length) return fail('Sans animateur, il faut une liste avec au moins un titre ou un artiste rempli.');
   }
+  const count = int(data.count, 1, 300, 300);
+  const tracks = data.random ? draw(lists, count) : lists.flat();
+  const pool = data.random ? { lists, count } : null;
   for (let i = 0; i < 20; i++) {
     const code = Array.from(crypto.getRandomValues(new Uint8Array(4)), (n) => LETTERS[n % LETTERS.length]).join('');
     const ownerToken = crypto.randomUUID();
     const room = env.ROOMS.get(env.ROOMS.idFromName(code));
-    if (await room.create({ ...data, tracks, code, ownerToken })) return json({ code, ownerToken });
+    if (await room.create({ ...data, tracks, code, ownerToken }, pool)) return json({ code, ownerToken });
   }
   return fail('Impossible de créer la partie, réessaie.', 503);
 }
@@ -95,6 +99,8 @@ export class Group extends DurableObject {
   }
 
   async get(id) { return (await this.ctx.storage.get(`list:${id}`)) || null; }
+
+  async many(ids) { return (await Promise.all(ids.map((id) => this.get(id)))).filter(Boolean); }
 
   async save(id, data) {
     const exists = await this.ctx.storage.get(`list:${id}`);
@@ -116,11 +122,31 @@ export class Room extends DurableObject {
     ctx.blockConcurrencyWhile(async () => { this.game = (await ctx.storage.get('game')) || null; });
   }
 
-  async create(options) {
+  async create(options, pool) {
     if (this.game) return false;
     this.game = createGame(options);
+    if (pool) await this.savePool(pool);
     await this.save();
     return true;
+  }
+
+  /** Les listes complètes servent aux parties suivantes. Une clé par liste, à cause de la taille maximale d'une valeur. */
+  async savePool({ lists, count }) {
+    await this.ctx.storage.put('pool', { size: lists.length, count, played: [] });
+    for (let i = 0; i < lists.length; i++) await this.ctx.storage.put(`pool:${i}`, lists[i]);
+  }
+
+  /** Avant de rejouer : on tire d'autres morceaux que ceux des parties précédentes. */
+  async redraw() {
+    const pool = await this.ctx.storage.get('pool');
+    if (!pool) return;
+    const lists = [...(await this.ctx.storage.list({ prefix: 'pool:' })).values()];
+    const played = [...new Set([...pool.played, ...this.game.tracks.map((t) => t.videoId)])];
+    const known = new Set(lists.flat().map((t) => t.videoId));
+    // Tout a été joué : on repart de zéro.
+    const left = [...known].filter((id) => !played.includes(id)).length;
+    this.game.tracks = draw(lists, pool.count, played);
+    await this.ctx.storage.put('pool', { ...pool, played: left ? played : [] });
   }
 
   async info() { return this.game && { code: this.game.code, mode: this.game.mode, phase: this.game.phase }; }
@@ -195,6 +221,10 @@ export class Room extends DurableObject {
     } else {
       const player = this.game.players[who.playerId];
       if (player) changed = playerAction(this.game, player, msg, now, this.online());
+      if (who.owner && msg.t === 'start' && this.game.started && ['lobby', 'finished'].includes(this.game.phase)) {
+        this.game.started = false;
+        await this.redraw();
+      }
       if (!changed && who.owner) changed = ownerAction(this.game, msg, now, this.online());
     }
     if (!changed) return;

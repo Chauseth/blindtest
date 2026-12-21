@@ -1,4 +1,4 @@
-import { Link, Logo, go, html, plural, useEffect, useState } from './ui.js';
+import { Link, Logo, go, html, songs, useEffect, useState } from './ui.js';
 import { api } from './net.js';
 import { groupCode, lastRoom, ownerToken, setOwnerToken } from './store.js';
 
@@ -54,7 +54,8 @@ export function Create() {
   const [mode, setMode] = useState(params.get('mode') === 'auto' ? 'auto' : 'host');
   const [sound, setSound] = useState('main');
   const [lists, setLists] = useState(null);
-  const [listId, setListId] = useState(params.get('liste') || '');
+  const [picked, setPicked] = useState(params.get('liste') ? [params.get('liste')] : []);
+  const [count, setCount] = useState(20);
   const [random, setRandom] = useState(true);
   const [teams, setTeams] = useState(2);
   const [title, setTitle] = useState(1);
@@ -64,17 +65,21 @@ export function Create() {
   const [busy, setBusy] = useState(false);
   const group = groupCode();
   const auto = mode === 'auto';
+  const usable = (l) => (auto ? l.ready : l.count);
+  const chosen = (lists || []).filter((l) => picked.includes(l.id) && usable(l));
+  const total = chosen.reduce((n, l) => n + usable(l), 0);
+  const mix = auto || random || chosen.length > 1;
 
   useEffect(() => { api(`groups/${group}/lists`).then(setLists).catch((e) => { setLists([]); setError(e.message); }); }, []);
 
   async function submit(e) {
     e.preventDefault();
-    if (auto && !listId) return setError('Choisis une liste de musiques : sans animateur, c’est elle qui fait le jeu.');
+    if (auto && !chosen.length) return setError('Choisis au moins une liste de musiques : sans animateur, c’est elle qui fait le jeu.');
     setBusy(true);
     try {
       const { code, ownerToken: token } = await api('rooms', {
         method: 'POST',
-        body: { mode, sound, group: listId ? group : null, listId, random: auto || random, teams, duration, points: { title, artist } },
+        body: { mode, sound, group, listIds: chosen.map((l) => l.id), random: mix, count, teams, duration, points: { title, artist } },
       });
       setOwnerToken(code, token);
       go(auto ? (sound === 'phones' ? `/${code}` : `/ecran/${code}`) : `/animer/${code}`, true);
@@ -99,12 +104,16 @@ export function Create() {
       </fieldset>
       <fieldset><legend>Musiques</legend>
         ${lists === null ? html`<p>Chargement des listes…</p>` : html`
-          <select aria-label="Liste de musiques" value=${listId} onChange=${(e) => { setListId(e.target.value); setError(''); }}>
-            <option value="">${auto ? 'Choisir une liste' : 'Sans liste, j’ajoute les liens pendant la partie'}</option>
-            ${lists.map((l) => html`<option value=${l.id} disabled=${auto && !l.ready}>${l.name} (${plural(auto ? l.ready : l.count, 'morceau').replace('morceaus', 'morceaux')})</option>`)}
-          </select>
+          ${lists.length > 0 && html`<p class="hint">Coche plusieurs listes pour les mélanger : chacune compte autant, même si elle est plus courte.${auto ? '' : ' Tu peux aussi n’en cocher aucune et ajouter des liens pendant la partie.'}</p>`}
+          <div class="picklist">${lists.map((l) => html`<label key=${l.id} class="check">
+            <input type="checkbox" checked=${picked.includes(l.id) && !!usable(l)} disabled=${!usable(l)}
+              onChange=${(e) => { setError(''); setPicked(e.target.checked ? [...picked, l.id] : picked.filter((id) => id !== l.id)); }} />
+            <b>${l.name}</b><span>${songs(usable(l))}</span></label>`)}</div>
+          ${lists.filter(usable).length > 1 && html`<button type="button" class="textlink start-self" onClick=${() => setPicked(chosen.length === lists.filter(usable).length ? [] : lists.map((l) => l.id))}>${chosen.length === lists.filter(usable).length ? 'Tout décocher' : 'Tout cocher'}</button>`}
           <${Link} to="/listes" class="textlink">Créer ou modifier une liste<//>`}
-        ${!auto && listId && html`<label class="check"><input type="checkbox" checked=${random} onChange=${(e) => setRandom(e.target.checked)} /> Mélanger les morceaux</label>`}
+        ${!auto && chosen.length === 1 && html`<label class="check"><input type="checkbox" checked=${random} onChange=${(e) => setRandom(e.target.checked)} /> Mélanger les morceaux</label>`}
+        ${mix && total > 0 && html`<${Stepper} label="Morceaux par partie" value=${count} set=${setCount} min=${5} max=${100} step=${5} />
+          <p class="hint">${total <= count ? `Il y en a ${total} en tout, ils seront tous joués.` : `Tirés au hasard parmi ${total}. « Rejouer » en tirera d’autres.`}</p>`}
       </fieldset>
       <fieldset><legend>Règles</legend>
         <${Stepper} label="Équipes" value=${teams} set=${setTeams} max=${8} />

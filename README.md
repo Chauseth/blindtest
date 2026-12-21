@@ -5,6 +5,7 @@ Le blindtest entre amis : un code à 4 lettres, des équipes, un buzzer, et des 
 ## Jouer
 
 1. **Prépare une liste** dans « Mes listes de musiques » : colle des liens YouTube ou une playlist. Le titre et l'artiste se remplissent tout seuls. Vérifie-les, et choisis où démarre chaque extrait.
+   Pour jouer sans animateur, envoie le lien d'invitation de cette page à tes amis : chacun prépare sa liste. En créant la partie, coche-les toutes : l'appli pioche autant dans chacune.
 2. **Crée une partie** et choisis :
    - *Un animateur* : les joueurs buzzent, répondent à voix haute, et l'animateur donne les points.
    - *Personne* : chacun écrit sa réponse, l'appli corrige (fautes de frappe tolérées) et enchaîne les morceaux.

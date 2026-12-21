@@ -19,6 +19,7 @@ const WORDS = [
   ['disco', 'vinyle', 'tempo', 'refrain', 'micro', 'platine', 'guitare', 'synthe', 'tambour', 'karaoke'],
   ['tigre', 'panda', 'renard', 'dauphin', 'hibou', 'koala', 'lama', 'pingouin', 'lynx', 'castor'],
 ];
+export const hasGroup = () => !!read('group');
 export function groupCode(value) {
   if (value !== undefined) { write('group', value); return value; }
   let code = read('group');

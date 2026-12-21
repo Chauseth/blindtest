@@ -1,13 +1,23 @@
-import { Copy, Link, Logo, go, html, plural, useEffect, useRef, useState } from './ui.js';
+import { Copy, Link, Logo, go, html, songs, useEffect, useRef, useState } from './ui.js';
 import { api } from './net.js';
-import { groupCode } from './store.js';
+import { groupCode, hasGroup } from './store.js';
 import { formatTime, parseLinks, parseTime } from './text.js';
 import { Player, playlistIds, videoInfo } from './youtube.js';
 
-export const songs = (n) => plural(n, 'morceau').replace('morceaus', 'morceaux');
+/** Lien d'invitation : range les listes de l'ami sous le code du groupe. */
+function invited() {
+  const code = new URLSearchParams(location.search).get('groupe');
+  if (code) {
+    history.replaceState(null, '', '/listes');
+    const change = !hasGroup() || groupCode() === code
+      || confirm(`Passer au groupe « ${code} » ? Note d’abord ton code actuel, « ${groupCode()} », pour retrouver tes listes.`);
+    if (change) return groupCode(code);
+  }
+  return groupCode();
+}
 
 export function Lists() {
-  const [group, setGroup] = useState(groupCode());
+  const [group, setGroup] = useState(invited);
   const [draft, setDraft] = useState(null);
   const [lists, setLists] = useState(null);
   const [error, setError] = useState('');
@@ -36,8 +46,11 @@ export function Lists() {
       ${!lists.length && !error && html`<p>Aucune liste pour l’instant. Crée la première et colle tes liens YouTube dedans.</p>`}
       <button class="btn main wide" onClick=${create}>Nouvelle liste</button>`}
     <section class="group">
+      <h2>Préparer la musique à plusieurs</h2>
+      <p>Envoie ce lien à tes amis : chacun crée sa propre liste avec ses goûts. Au moment de jouer, coche toutes les listes et l’appli les mélange.</p>
+      <${Copy} text=${`${location.origin}/listes?groupe=${encodeURIComponent(group)}`} class="btn">Copier le lien pour mes amis<//>
       <h2>Code de groupe</h2>
-      <p>Tes listes sont rangées sous ce code. Donne-le aux amis qui préparent des musiques avec toi, ou entre-le sur un autre appareil pour les retrouver.</p>
+      <p>Toutes ces listes sont rangées sous ce code. Entre-le sur un autre appareil pour les retrouver.</p>
       ${draft === null ? html`<div class="row"><output class="group-code">${group}</output>
           <${Copy} text=${group}>Copier<//>
           <button class="btn" onClick=${() => setDraft('')}>Utiliser un autre code</button></div>`

@@ -34,7 +34,28 @@ export function shuffle(list) {
   return a;
 }
 
-export function createGame({ code, ownerToken, mode, sound, tracks, random, teams, points, duration }) {
+/**
+ * Tire les morceaux d'une partie en piochant à tour de rôle dans chaque liste, pour que
+ * chacune compte autant. Les morceaux déjà joués ne reviennent que s'il n'y en a plus d'autres.
+ */
+export function draw(lists, count, played = []) {
+  const taken = new Set();
+  const out = [];
+  const old = new Set(played);
+  for (const fresh of [true, false]) {
+    const piles = shuffle(lists.map((list) => shuffle(list.filter((t) => old.has(t.videoId) !== fresh))));
+    while (out.length < count && piles.some((p) => p.length)) {
+      for (const pile of piles) {
+        let track = pile.pop();
+        while (track && taken.has(track.videoId)) track = pile.pop();
+        if (track && out.length < count) { taken.add(track.videoId); out.push(track); }
+      }
+    }
+  }
+  return shuffle(out);
+}
+
+export function createGame({ code, ownerToken, mode, sound, tracks, teams, points, duration }) {
   const state = {
     code,
     ownerToken,
@@ -43,8 +64,8 @@ export function createGame({ code, ownerToken, mode, sound, tracks, random, team
     points: { title: int(points?.title, 0, 100, 1), artist: int(points?.artist, 0, 100, 1) },
     duration: int(duration, 10, 120, 30),
     phase: 'lobby',
-    random: !!random,
-    tracks: random ? shuffle(cleanTracks(tracks)) : cleanTracks(tracks),
+    tracks: cleanTracks(tracks),
+    started: false,
     idx: -1,
     play: { pos: 0, at: null },
     endsAt: null,
@@ -96,6 +117,7 @@ function goTo(state, idx, now) {
     return;
   }
   state.idx = idx;
+  state.started = true;
   state.buzz = null;
   state.blocked = null;
   state.found = {};
@@ -226,10 +248,7 @@ export function ownerAction(state, msg, now, online = []) {
     case 'start':
       if (state.phase !== 'lobby' && state.phase !== 'finished') return false;
       if (auto && !state.tracks.length) return false;
-      if (state.phase === 'finished') {
-        resetScores(state);
-        if (state.random) state.tracks = shuffle(state.tracks);
-      }
+      if (state.phase === 'finished') resetScores(state);
       if (!state.tracks.length) state.phase = 'ready';
       else goTo(state, 0, now);
       return true;

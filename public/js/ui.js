@@ -21,6 +21,8 @@ export const Link = ({ to, children, ...rest }) => html`
 
 export const plural = (n, word) => `${n} ${word}${Math.abs(n) > 1 ? 's' : ''}`;
 
+export const songs = (n) => `${n} ${n > 1 ? 'morceaux' : 'morceau'}`;
+
 export const Logo = () => html`<${Link} to="/" class="logo"><i aria-hidden="true"></i>Blindtest<//>`;
 
 /** Connexion à une partie : renvoie l'état reçu du serveur. */
