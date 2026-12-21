@@ -43,6 +43,8 @@ async function device(name, options = {}, init) {
   const context = await browser.newContext({ viewport: { width: 1360, height: 850 }, deviceScaleFactor: SHOTS ? 2 : 1, ...options });
   await context.route('https://www.youtube.com/iframe_api', (r) => r.fulfill({ contentType: 'text/javascript', body: FAKE_YT }));
   await context.route('https://i.ytimg.com/**', (r) => r.abort());
+  // Un réseau lent, comme sur un vrai téléphone.
+  await context.route('**/api/groups/*/lists', async (r) => { await new Promise((ok) => setTimeout(ok, 700)); await r.continue(); });
   await context.route('https://www.youtube.com/oembed?*', (r) => {
     const video = VIDEOS[r.request().url().slice(-11)];
     const headers = { 'Access-Control-Allow-Origin': '*' };
