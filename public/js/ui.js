@@ -64,6 +64,7 @@ export function useYouTube(state, now, { volume = 80, onBroken } = {}) {
   const [blocked, setBlocked] = useState(false);
   const [offline, setOffline] = useState(false);
   const [bad, setBad] = useState(null);
+  const [tried, setTried] = useState(false);
   // Le lecteur vit exactement aussi longtemps que son emplacement dans la page.
   const box = useRef((el) => {
     player.current?.destroy();
@@ -78,20 +79,27 @@ export function useYouTube(state, now, { volume = 80, onBroken } = {}) {
   }).current;
   useEffect(() => { player.current?.sync(latest.current.play); }, [state?.play?.videoId, state?.play?.pos, state?.play?.at, state?.idx]);
   useEffect(() => { player.current?.setVolume(volume); }, [volume]);
-  return { box, player, blocked, offline, bad: bad && bad === state?.play?.videoId };
+  // Premier toucher : on relance nous-mêmes. S'il ne suffit pas, le suivant ira droit au lecteur.
+  const retry = () => { setTried(true); player.current?.retry(); };
+  useEffect(() => {
+    if (blocked || !tried) return undefined;
+    const t = setTimeout(() => setTried(false), 6000);
+    return () => clearTimeout(t);
+  }, [blocked, tried]);
+  return { box, player, blocked, tried, retry, offline, bad: bad && bad === state?.play?.videoId };
 }
 
 /**
  * Lecteur caché derrière un disque. Une iframe déplacée dans la page se recharge et perd sa vidéo :
  * il faut donc le placer dans un « slot » à lui, dont les voisins ne changent jamais.
- * Si le navigateur bloque le son, le toucher traverse le disque jusqu'au lecteur.
+ * Si le navigateur bloque le son, un toucher relance la lecture ; en dernier recours il traverse le disque jusqu'au lecteur.
  */
 export const Disc = ({ yt, spinning, show }) => html`
-  <div class=${`disc-box ${show ? 'show' : ''} ${yt.blocked ? 'blocked' : ''}`}>
+  <div class=${`disc-box ${show ? 'show' : ''} ${yt.blocked ? 'blocked' : ''} ${yt.tried ? 'through' : ''}`}>
     <div class="yt" ref=${yt.box}></div>
     <div class="veil" aria-hidden=${!yt.blocked}>
       <div class=${`disc ${spinning ? 'spin' : ''}`}></div>
-      ${yt.blocked && html`<strong>Touche ici pour activer le son</strong>`}
+      ${yt.blocked && (yt.tried ? html`<strong>Touche encore une fois</strong>` : html`<button onClick=${yt.retry}>Touche ici pour activer le son</button>`)}
     </div>
   </div>
   ${yt.offline && html`<p class="alert">YouTube ne se charge pas sur cet appareil. Vérifie le réseau ou le bloqueur de pub.</p>`}`;

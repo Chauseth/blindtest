@@ -65,6 +65,14 @@ export class Player {
     this.cb.onBlocked?.(value);
   }
 
+  /** Relance complète, à appeler pendant un toucher : c'est ce geste qui autorise le son. */
+  retry() {
+    this.loaded = null;
+    this.asked = 0;
+    this.setBlocked(false);
+    this.apply();
+  }
+
   setVolume(volume) { this.volume = volume; if (this.ready) this.yt.setVolume(volume); }
 
   /** want : { videoId, pos, at } où « at » est l'heure serveur de départ, ou null si en pause. */

@@ -158,10 +158,12 @@ input.title-input { font-size: 1.8rem; font-weight: 800; font-stretch: 85%; back
 .deck .yt.touch iframe { pointer-events: auto; }
 .yt-reader { position: fixed; right: 0; bottom: 0; width: 200px; height: 200px; z-index: 5; }
 .disc-box { position: relative; width: min(100%, 356px); margin: 0 auto; overflow: hidden; }
-.disc-box.show { border-radius: var(--r); }
+.disc-box.show, .disc-box.blocked { border-radius: var(--r); }
 .veil { position: absolute; inset: -1px; display: grid; place-items: center; align-content: center; gap: .6rem; background: var(--c, var(--sun)); }
 .disc-box.show:not(.blocked) .veil { display: none; }
-.disc-box.blocked .veil { inset: 0; pointer-events: none; background: var(--sun); color: var(--ink); border: 3px solid var(--ink); border-radius: var(--r); font-size: 1.15rem; }
+.disc-box.blocked.through .veil { pointer-events: none; }
+.veil button { position: absolute; inset: 0; background: none; border: 0; padding: 120px 1rem 0; font-weight: 700; }
+.disc-box.blocked .veil { inset: 0; background: var(--sun); color: var(--ink); border: 3px solid var(--ink); border-radius: var(--r); font-size: 1.15rem; }
 .disc { width: 150px; aspect-ratio: 1; border-radius: 50%; background: radial-gradient(circle, var(--ink) 0 5%, var(--red) 5% 32%, transparent 32%), conic-gradient(from 30deg, #1c1917, #4b443c 8%, #1c1917 16% 50%, #4b443c 58%, #1c1917 66%); }
 .blocked .disc { width: 90px; }
 .disc.spin { animation: spin 2.4s linear infinite; }
