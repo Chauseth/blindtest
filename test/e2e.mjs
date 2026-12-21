@@ -115,6 +115,11 @@ async function hosted() {
   const [h, a, c] = await Promise.all([host, ana, cleo].map(yt));
   assert.equal(a.state, 1); assert.equal(a.id, 'aaaaaaaaaaa');
   assert.ok(a.pos > 31.5 && Math.abs(a.pos - c.pos) < 0.6 && Math.abs(a.pos - h.pos) < 0.6, `sons calés ${a.pos} ${c.pos} ${h.pos}`);
+  // Pause puis reprise : le son doit revenir partout.
+  await host.button('Pause').click();
+  await Promise.all([ana, cleo].map((p) => p.waitForFunction(() => window.yt.state === 2)));
+  await host.button('Lecture').click();
+  await Promise.all([ana, cleo].map((p) => p.waitForFunction(() => window.yt.state === 1)));
   const html = await ana.content();
   assert.doesNotMatch(html, /TITRE SECRET|Bohemian|Queen/, 'aucun titre chez le joueur');
   await Promise.all([ana.shot('joueur-buzzer'), host.shot('animateur-jeu'), tv.shot('tele-jeu')]);
@@ -211,10 +216,20 @@ async function blocked() {
   await owner.button('Lancer la partie').click();
   await waitText(owner, 'Touche ici pour activer le son');
   await owner.shot('son-bloque');
+  await owner.button('Touche ici').tap();
+  await waitText(owner, 'Touche encore une fois');
   const hit = await owner.evaluate(() => { const r = document.querySelector('.veil').getBoundingClientRect(); return document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2).tagName; });
   assert.equal(hit, 'IFRAME', 'le toucher atteint le lecteur');
   await owner.evaluate(() => { yt.blocked = false; yt.playVideo(); });
-  await owner.getByText('Touche ici pour activer le son').waitFor({ state: 'detached' });
+  await owner.getByText('Touche encore une fois').waitFor({ state: 'detached' });
+  // Son bloqué une deuxième fois, mais cette fois un seul toucher suffit.
+  await owner.waitForTimeout(6500);
+  await owner.evaluate(() => { yt.set(2); yt.blocked = true; });
+  await owner.button('Touche ici').waitFor();
+  await owner.evaluate(() => { yt.blocked = false; });
+  await owner.button('Touche ici').tap();
+  await owner.waitForFunction(() => window.yt.state === 1);
+  await owner.locator('.blocked').waitFor({ state: 'detached' });
 }
 
 const results = await Promise.allSettled([hosted(), auto(), blocked()]);
