@@ -39,7 +39,7 @@ export class Player {
         height: '100%',
         playerVars: { controls: 0, disablekb: 1, fs: 0, rel: 0, playsinline: 1, iv_load_policy: 3, origin: location.origin },
         events: {
-          onReady: () => { this.ready = true; this.yt.setVolume(this.volume); this.apply(); },
+          onReady: () => { this.ready = true; this.loaded = null; this.yt.setVolume(this.volume); this.apply(); },
           onStateChange: ({ data }) => {
             if (data === PLAYING) {
               this.setBlocked(false);

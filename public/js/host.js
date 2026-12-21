@@ -39,12 +39,14 @@ export function Host({ code }) {
     </header>
     <div class="host-grid">
       <main class="stage">
+        <div class="slot">
         ${state.phase === 'lobby' && html`<${Invite} code=${code} />
           <button class="btn main wide" disabled=${!state.players.length} onClick=${() => send({ t: 'start' })}>${state.players.length ? 'Commencer la partie' : 'En attente des joueurs…'}</button>
           <${Settings} state=${state} send=${send} />`}
         ${state.phase === 'finished' && html`<section class="final"><${Podium} state=${state} /></section>
           <div class="controls"><button class="btn" onClick=${() => send({ t: 'lobby' })}>Retour à la salle d’attente</button><button class="btn main" onClick=${() => send({ t: 'start' })}>Rejouer</button></div>`}
         ${state.phase === 'buzzed' && html`<${Judge} key=${state.last?.id} state=${state} send=${send} />`}
+        </div>
         <${Deck} state=${state} send=${send} now=${now} yt=${yt} volume=${volume} setVolume=${setVolume} live=${live} />
         ${live && html`<${Queue} state=${state} send=${send} />`}
       </main>

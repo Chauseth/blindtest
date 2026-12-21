@@ -13,15 +13,17 @@ const FAKE_YT = `window.YT = { Player: class {
   constructor(el, o) {
     this.o = o; this.state = -1; this.pos = 0; this.t = 0; this.blocked = !!window.BLOCK; window.yt = this;
     this.f = document.createElement('iframe'); this.f.title = 'YouTube'; this.f.srcdoc = '<body style="background:#345">';
+    // Comme le vrai lecteur : si l'iframe est déplacée dans la page, elle se recharge et oublie tout.
+    this.loads = 0; this.f.onload = () => { if (++this.loads > 1) { this.dead = true; this.state = -1; window.RELOADED = true; } };
     el.replaceWith(this.f);
     setTimeout(() => o.events.onReady?.({}), 50);
   }
   set(s) { this.pos = this.getCurrentTime(); this.t = Date.now(); this.state = s; setTimeout(() => this.o.events.onStateChange?.({ data: s }), 10); }
   getCurrentTime() { return this.state === 1 ? this.pos + (Date.now() - this.t) / 1000 : this.pos; }
   getDuration() { return 200; } getPlayerState() { return this.state; } setVolume(v) { this.vol = v; }
-  load(o) { this.state = 5; this.id = o.videoId; this.pos = o.startSeconds || 0; this.f.title = 'TITRE SECRET ' + o.videoId; }
+  load(o) { if (this.dead) return; this.state = 5; this.id = o.videoId; this.pos = o.startSeconds || 0; this.f.title = 'TITRE SECRET ' + o.videoId; }
   loadVideoById(o) { this.load(o); this.playVideo(); } cueVideoById(o) { this.load(o); }
-  playVideo() { if (this.blocked) return this.o.events.onAutoplayBlocked?.({}); if (this.state !== 1) this.set(1); }
+  playVideo() { if (this.dead) return; if (this.blocked) return this.o.events.onAutoplayBlocked?.({}); if (this.state !== 1) this.set(1); }
   pauseVideo() { if (this.state === 1) this.set(2); } stopVideo() { this.state = -1; }
   seekTo(s) { this.pos = s; this.t = Date.now(); }
   getPlaylist() { return ['ccccccccccc', 'ddddddddddd']; } destroy() { this.f.remove(); }
@@ -35,6 +37,7 @@ const VIDEOS = {
 
 const browser = await chromium.launch();
 const errors = [];
+const pages = [];
 async function device(name, options = {}, init) {
   const context = await browser.newContext({ viewport: { width: 1360, height: 850 }, deviceScaleFactor: SHOTS ? 2 : 1, ...options });
   await context.route('https://www.youtube.com/iframe_api', (r) => r.fulfill({ contentType: 'text/javascript', body: FAKE_YT }));
@@ -46,6 +49,7 @@ async function device(name, options = {}, init) {
   });
   if (init) await context.addInitScript(init);
   const page = await context.newPage();
+  pages.push([name, page]);
   page.setDefaultTimeout(12000);
   page.on('pageerror', (e) => errors.push(`${name}: ${e.message}`));
   page.on('dialog', (d) => d.accept());
@@ -214,6 +218,7 @@ async function blocked() {
 }
 
 const results = await Promise.allSettled([hosted(), auto(), blocked()]);
+for (const [name, page] of pages) if (await page.evaluate(() => window.RELOADED)) errors.push(`${name}: lecteur rechargé en cours de partie`);
 // On ne laisse pas de listes d'essai derrière soi, surtout sur un vrai site.
 await Promise.all(listPages.map((page) => page.evaluate(async () => {
   const base = `/api/groups/${localStorage.getItem('bt:group')}/lists`;

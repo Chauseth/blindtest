@@ -81,7 +81,11 @@ export function useYouTube(state, now, { volume = 80, onBroken } = {}) {
   return { box, player, blocked, offline, bad: bad && bad === state?.play?.videoId };
 }
 
-/** Lecteur caché derrière un disque. Si le navigateur bloque le son, le toucher traverse le disque jusqu'au lecteur. */
+/**
+ * Lecteur caché derrière un disque. Une iframe déplacée dans la page se recharge et perd sa vidéo :
+ * il faut donc le placer dans un « slot » à lui, dont les voisins ne changent jamais.
+ * Si le navigateur bloque le son, le toucher traverse le disque jusqu'au lecteur.
+ */
 export const Disc = ({ yt, spinning, show }) => html`
   <div class=${`disc-box ${show ? 'show' : ''} ${yt.blocked ? 'blocked' : ''}`}>
     <div class="yt" ref=${yt.box}></div>

@@ -37,6 +37,9 @@ h2 { font-size: 1.35rem; }
 a { color: inherit; }
 small { font-weight: 500; }
 
+/* Emplacement fixe dans la page, sans effet sur la mise en page */
+.slot { display: contents; }
+
 /* Commandes */
 button, input, select, textarea { font: inherit; color: inherit; }
 button { cursor: pointer; touch-action: manipulation; }
@@ -237,7 +240,7 @@ input.edit.title { font-size: 1.5rem; font-weight: 800; font-stretch: 85%; }
 .player > header strong { font-size: 2rem; line-height: 1; white-space: nowrap; }
 .player > header strong small { font-size: 1rem; }
 .player > main { flex: 1; width: min(100%, 520px); margin: 0 auto; padding: 1.25rem 1.1rem max(1.5rem, env(safe-area-inset-bottom)); display: grid; gap: 1.1rem; align-content: safe center; justify-items: center; }
-.player > main > * { max-width: 100%; }
+.player > main > .slot > * { max-width: 100%; }
 .lead { font-size: 1.8rem; text-align: center; }
 .wait, .with { text-align: center; }
 .pick { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: .7rem; width: 100%; }
