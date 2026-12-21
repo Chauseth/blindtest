@@ -57,7 +57,9 @@ const phone = (name, init) => device(name, { viewport: { width: 390, height: 780
 const waitText = (page, text) => page.getByText(text).first().waitFor();
 const yt = (page) => page.evaluate(() => window.yt && { state: yt.state, id: yt.id, pos: yt.getCurrentTime() });
 
+const listPages = [];
 async function makeList(page, shot) {
+  listPages.push(page);
   await page.goto(`${BASE}/listes`);
   await page.button('Nouvelle liste').click();
   await page.getByLabel('Nom de la liste').fill('Soirée de Noël');
@@ -212,6 +214,11 @@ async function blocked() {
 }
 
 const results = await Promise.allSettled([hosted(), auto(), blocked()]);
+// On ne laisse pas de listes d'essai derrière soi, surtout sur un vrai site.
+await Promise.all(listPages.map((page) => page.evaluate(async () => {
+  const base = `/api/groups/${localStorage.getItem('bt:group')}/lists`;
+  for (const list of await (await fetch(base)).json()) await fetch(`${base}/${list.id}`, { method: 'DELETE' });
+}).catch(() => {})));
 await browser.close();
 ['animée', 'sans animateur', 'son bloqué'].forEach((n, i) => console.log(results[i].status === 'fulfilled' ? `ok  partie ${n}` : `KO  partie ${n}\n${results[i].reason.stack}`));
 if (errors.length) console.log('Erreurs de page :', errors);
