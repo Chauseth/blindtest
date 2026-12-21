@@ -25,15 +25,21 @@ export function PlayerPage({ code }) {
     <${Offline} online=${online} />
     <header><div><b>${me.name}</b><small>${team?.name || (state.teams.length ? 'Sans équipe' : 'En solo')}</small></div><strong>${mine?.score ?? 0}<small> pt${Math.abs(mine?.score) > 1 ? 's' : ''}</small></strong></header>
     <main>
-      ${state.phase === 'lobby' && html`<${Lobby} state=${state} send=${send} code=${code} />`}
-      ${state.phase === 'finished' && html`<${Podium} state=${state} />`}
-      ${state.phase === 'reveal' && html`<h2 class="lead">C’était…</h2><${Answer} track=${state.track} />`}
-      ${state.mode === 'host' && ['ready', 'playing', 'buzzed'].includes(state.phase) && html`<${Buzzer} state=${state} send=${send} />`}
-      ${state.mode === 'auto' && state.phase === 'playing' && html`<${Timer} state=${state} now=${now} /><${Write} key=${state.idx} state=${state} send=${send} now=${now} />`}
-      ${phones && html`<${Disc} yt=${yt} spinning=${playing || state.phase === 'reveal'} show=${state.phase === 'reveal'} />
-        <label class="volume">Volume <input type="range" min="0" max="100" value=${volume} onInput=${(e) => setVolume(+e.target.value)} /></label>`}
-      ${state.phase === 'reveal' && html`<${Scores} rows=${ranking(state)} state=${state} me=${me.unit} />`}
-      ${state.owner && state.mode === 'auto' && html`<${AutoControls} state=${state} send=${send} />`}
+      <div class="slot">
+        ${state.phase === 'lobby' && html`<${Lobby} state=${state} send=${send} code=${code} />`}
+        ${state.phase === 'finished' && html`<${Podium} state=${state} />`}
+        ${state.phase === 'reveal' && html`<h2 class="lead">C’était…</h2><${Answer} track=${state.track} />`}
+        ${state.mode === 'host' && ['ready', 'playing', 'buzzed'].includes(state.phase) && html`<${Buzzer} state=${state} send=${send} />`}
+        ${state.mode === 'auto' && state.phase === 'playing' && html`<${Timer} state=${state} now=${now} /><${Write} key=${state.idx} state=${state} send=${send} now=${now} />`}
+      </div>
+      <div class="slot">
+        ${phones && html`<${Disc} yt=${yt} spinning=${playing || state.phase === 'reveal'} show=${state.phase === 'reveal'} />`}
+      </div>
+      <div class="slot">
+        ${phones && html`<label class="volume">Volume <input type="range" min="0" max="100" value=${volume} onInput=${(e) => setVolume(+e.target.value)} /></label>`}
+        ${state.phase === 'reveal' && html`<${Scores} rows=${ranking(state)} state=${state} me=${me.unit} />`}
+        ${state.owner && state.mode === 'auto' && html`<${AutoControls} state=${state} send=${send} />`}
+      </div>
     </main>
   </div>`;
 }

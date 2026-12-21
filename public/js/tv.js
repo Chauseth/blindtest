@@ -25,12 +25,16 @@ export function Tv({ code }) {
     <main class=${`phase-${phase}`}>
       ${phase === 'finished' ? html`<section class="final"><${Podium} state=${state} />${control && html`<${AutoControls} state=${state} send=${send} />`}</section>` : html`
       <section class="show">
+        <div class="slot">
         ${phase === 'lobby' && html`<${Invite} code=${code} big />`}
         ${buzz && html`<div class="buzzed" style=${`--c:${team?.color || '#ffc83d'}`}><b>${buzz.name}</b><span>${team ? team.name : 'à toi de répondre'}</span></div>`}
         ${phase === 'reveal' && html`<${Answer} track=${state.track} />`}
         ${state.mode === 'auto' && html`<${Timer} state=${state} now=${now} />`}
+        </div>
+        <div class="slot">
         ${speaker ? html`<${Disc} yt=${yt} spinning=${playing || phase === 'reveal'} show=${phase === 'reveal'} />`
           : !buzz && !['lobby', 'reveal'].includes(phase) && html`<div class=${`disc ${playing ? 'spin' : ''}`}></div>`}
+        </div>
         ${control && html`<${AutoControls} state=${state} send=${send} />`}
       </section>
       <section class="board">
