@@ -1,0 +1,41 @@
+import { Answer, AutoControls, Disc, Gone, Invite, Offline, Podium, Scores, Timer, html, ranking, useEffect, useGameSounds, useRoom, useYouTube } from './ui.js';
+import { remember } from './home.js';
+import { ownerToken } from './store.js';
+import { keepAwake } from './sound.js';
+
+export function Tv({ code }) {
+  const owner = ownerToken(code);
+  const { state, send, now, online, gone } = useRoom(code, { role: 'tv', owner });
+  const control = !!state && state.owner && state.mode === 'auto';
+  const speaker = control && state.sound === 'main';
+  const yt = useYouTube(speaker ? state : null, now, { volume: 90, onBroken: () => send({ t: 'broken', idx: state.idx }) });
+  // En partie animée, c'est l'appareil de l'animateur qui fait les sons.
+  useGameSounds(state?.mode === 'auto' ? state.last : null);
+  useEffect(keepAwake, []);
+  useEffect(() => { if (control) remember(code, `/ecran/${code}`); }, [control]);
+
+  if (gone) return html`<${Gone} code=${gone} />`;
+  if (!state) return html`<main class="tv center"><p>Connexion à la partie…</p></main>`;
+  const { phase, buzz } = state;
+  const team = buzz && state.teams.find((t) => t.id === buzz.teamId);
+  const playing = phase === 'playing' && !state.paused;
+  return html`<div class="tv">
+    <${Offline} online=${online} />
+    <header><b>Blindtest</b>${phase !== 'lobby' && html`<span>Code <b>${code}</b></span>`}${state.idx >= 0 && phase !== 'finished' && html`<span>Morceau ${state.idx + 1} sur ${state.total}</span>`}</header>
+    <main class=${`phase-${phase}`}>
+      ${phase === 'finished' ? html`<section class="final"><${Podium} state=${state} />${control && html`<${AutoControls} state=${state} send=${send} />`}</section>` : html`
+      <section class="show">
+        ${phase === 'lobby' && html`<${Invite} code=${code} big />`}
+        ${buzz && html`<div class="buzzed" style=${`--c:${team?.color || '#ffc83d'}`}><b>${buzz.name}</b><span>${team ? team.name : 'à toi de répondre'}</span></div>`}
+        ${phase === 'reveal' && html`<${Answer} track=${state.track} />`}
+        ${state.mode === 'auto' && html`<${Timer} state=${state} now=${now} />`}
+        ${speaker ? html`<${Disc} yt=${yt} spinning=${playing || phase === 'reveal'} show=${phase === 'reveal'} />`
+          : !buzz && !['lobby', 'reveal'].includes(phase) && html`<div class=${`disc ${playing ? 'spin' : ''}`}></div>`}
+        ${control && html`<${AutoControls} state=${state} send=${send} />`}
+      </section>
+      <section class="board">
+        ${state.players.length ? html`<${Scores} rows=${ranking(state)} state=${state} />` : html`<p>Les joueurs apparaîtront ici.</p>`}
+      </section>`}
+    </main>
+  </div>`;
+}

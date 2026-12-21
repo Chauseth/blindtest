@@ -1,0 +1,31 @@
+// Petits souvenirs gardés dans le navigateur.
+const read = (key) => { try { return localStorage.getItem(`bt:${key}`); } catch { return null; } };
+const write = (key, value) => { try { localStorage.setItem(`bt:${key}`, value); } catch { /* navigation privée */ } };
+
+export const ownerToken = (code) => read(`owner:${code}`);
+export const setOwnerToken = (code, token) => write(`owner:${code}`, token);
+export function playerToken(code) {
+  let token = read(`me:${code}`);
+  if (!token) { token = crypto.randomUUID(); write(`me:${code}`, token); }
+  return token;
+}
+export const nickname = (value) => (value === undefined ? read('name') || '' : write('name', value));
+export const lastRoom = (value) => {
+  if (value !== undefined) return write('last', JSON.stringify(value));
+  try { return JSON.parse(read('last')); } catch { return null; }
+};
+
+const WORDS = [
+  ['disco', 'vinyle', 'tempo', 'refrain', 'micro', 'platine', 'guitare', 'synthe', 'tambour', 'karaoke'],
+  ['tigre', 'panda', 'renard', 'dauphin', 'hibou', 'koala', 'lama', 'pingouin', 'lynx', 'castor'],
+];
+export function groupCode(value) {
+  if (value !== undefined) { write('group', value); return value; }
+  let code = read('group');
+  if (!code) {
+    const n = crypto.getRandomValues(new Uint32Array(3));
+    code = `${WORDS[0][n[0] % 10]}-${WORDS[1][n[1] % 10]}-${1000 + (n[2] % 9000)}`;
+    write('group', code);
+  }
+  return code;
+}

@@ -1,593 +1,173 @@
-'use strict';
+import { Gone, Invite, Logo, Offline, Podium, html, ranking, useEffect, useGameSounds, useRoom, useState, useYouTube } from './ui.js';
+import { AddLinks } from './lists.js';
+import { Stepper, remember } from './home.js';
+import { ownerToken } from './store.js';
+import { formatTime } from './text.js';
+import { keepAwake } from './sound.js';
 
-const socket = io();
+export function Host({ code }) {
+  const room = useRoom(code, { role: 'host', owner: ownerToken(code) });
+  const { state, send, now, online, gone } = room;
+  const [volume, setVolume] = useState(80);
+  const yt = useYouTube(state, now, { volume });
+  useGameSounds(state?.last);
+  useEffect(keepAwake, []);
+  useEffect(() => { remember(code, `/animer/${code}`); }, []);
 
-// ─── État local ───────────────────────────────────────────────
-let roomCode = null;
-let players = {};
-let teams = {};
-let status = 'lobby';
-let buzzedBy = null;
-let round = 1;
-let ytPlayer = null;
-let ytReady = false;
-let ytMuted = false;
-let currentVideoId = null;
-let currentPlaylistId = null;
-let selectedColor = '#7c6aff';
-let pointsPerBuzz = 1;
-let keepAliveInterval = null;
-
-const TEAM_COLORS = [
-  '#7c6aff', '#ff6b8a', '#2ecc71', '#f1c40f',
-  '#e67e22', '#1abc9c', '#e74c3c', '#3498db',
-  '#9b59b6', '#fd79a8',
-];
-
-// ─── DOM ──────────────────────────────────────────────────────
-const $ = id => document.getElementById(id);
-const screenCreate = $('screen-create');
-const screenHost   = $('screen-host');
-
-// ─── Init ─────────────────────────────────────────────────────
-$('btn-create').addEventListener('click', createRoom);
-$('btn-toggle-status').addEventListener('click', toggleStatus);
-$('btn-reset-buzz').addEventListener('click', resetBuzz);
-$('btn-good-answer').addEventListener('click', () => handleAnswer(true));
-$('btn-wrong-answer').addEventListener('click', () => handleAnswer(false));
-$('btn-manual-score').addEventListener('click', openManualScore);
-$('btn-round-dec').addEventListener('click', () => updateRound(round - 1));
-$('btn-round-inc').addEventListener('click', () => updateRound(round + 1));
-$('btn-add-team').addEventListener('click', openTeamModal);
-$('btn-yt-load').addEventListener('click', loadYoutube);
-$('btn-yt-play').addEventListener('click', ytPlay);
-$('btn-yt-pause').addEventListener('click', ytPause);
-$('btn-yt-mute').addEventListener('click', ytToggleMute);
-$('btn-yt-next').addEventListener('click', ytNext);
-$('btn-yt-prev').addEventListener('click', ytPrev);
-$('btn-confirm-team').addEventListener('click', confirmCreateTeam);
-$('yt-url-input').addEventListener('keydown', e => e.key === 'Enter' && loadYoutube());
-
-// ─── Couleurs équipe ──────────────────────────────────────────
-function buildColorPicker() {
-  const container = $('color-picker');
-  container.innerHTML = '';
-  TEAM_COLORS.forEach(color => {
-    const d = document.createElement('div');
-    d.className = 'color-option' + (color === selectedColor ? ' selected' : '');
-    d.style.background = color;
-    d.onclick = () => {
-      selectedColor = color;
-      container.querySelectorAll('.color-option').forEach(el => el.classList.remove('selected'));
-      d.classList.add('selected');
+  useEffect(() => {
+    const onKey = (e) => {
+      if (!state || e.target.closest('input,textarea,select,button,a') || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.key === ' ') { e.preventDefault(); send({ t: state.play?.at === null ? 'play' : 'pause' }); }
+      if (e.key === 'ArrowRight' && state.phase !== 'buzzed') send({ t: 'next' });
     };
-    container.appendChild(d);
+    addEventListener('keydown', onKey);
+    return () => removeEventListener('keydown', onKey);
   });
+
+  if (gone) return html`<${Gone} code=${gone} />`;
+  if (!state) return html`<main class="page center"><p>Connexion à la partie…</p></main>`;
+  const live = !['lobby', 'finished'].includes(state.phase);
+
+  return html`<div class="host">
+    <${Offline} online=${online} />
+    <header class="bar">
+      <${Logo} />
+      ${state.phase !== 'lobby' && html`<span class="mini-code">Code <b>${code}</b></span>`}
+      <span class="grow"></span>
+      <a class="btn" href=${`/ecran/${code}`} target="_blank">Ouvrir l’écran télé</a>
+      ${live && html`<button class="btn quiet" onClick=${() => confirm('Terminer la partie et afficher le podium ?') && send({ t: 'finish' })}>Terminer</button>`}
+    </header>
+    <div class="host-grid">
+      <main class="stage">
+        ${state.phase === 'lobby' && html`<${Invite} code=${code} />
+          <button class="btn main wide" disabled=${!state.players.length} onClick=${() => send({ t: 'start' })}>${state.players.length ? 'Commencer la partie' : 'En attente des joueurs…'}</button>
+          <${Settings} state=${state} send=${send} />`}
+        ${state.phase === 'finished' && html`<section class="final"><${Podium} state=${state} /></section>
+          <div class="controls"><button class="btn" onClick=${() => send({ t: 'lobby' })}>Retour à la salle d’attente</button><button class="btn main" onClick=${() => send({ t: 'start' })}>Rejouer</button></div>`}
+        ${state.phase === 'buzzed' && html`<${Judge} key=${state.last?.id} state=${state} send=${send} />`}
+        <${Deck} state=${state} send=${send} now=${now} yt=${yt} volume=${volume} setVolume=${setVolume} live=${live} />
+        ${live && html`<${Queue} state=${state} send=${send} />`}
+      </main>
+      <aside><${Teams} state=${state} send=${send} /></aside>
+    </div>
+  </div>`;
 }
 
-// ─── Créer la partie ──────────────────────────────────────────
-function createRoom() {
-  $('btn-create').disabled = true;
-  $('btn-create').textContent = 'Création...';
-
-  socket.emit('create-room', (res) => {
-    if (!res.success) {
-      showError('create-error', 'Erreur lors de la création. Réessayez.');
-      $('btn-create').disabled = false;
-      $('btn-create').textContent = 'Créer la partie';
-      return;
-    }
-    roomCode = res.code;
-    $('header-code').textContent = roomCode;
-    screenCreate.classList.add('hidden');
-    screenHost.classList.remove('hidden');
-    toast(`Partie créée ! Code : ${roomCode}`, 'success');
-    keepAliveInterval = setInterval(() => fetch('/ping').catch(() => {}), 5 * 60 * 1000);
-  });
+function Settings({ state, send }) {
+  const { points } = state;
+  return html`<section class="panel">
+    <h2>Réglages</h2>
+    <${Stepper} label="Points pour le titre" value=${points.title} set=${(title) => send({ t: 'points', ...points, title })} />
+    <${Stepper} label="Points pour l’artiste" value=${points.artist} set=${(artist) => send({ t: 'points', ...points, artist })} />
+    <${SoundSwitch} state=${state} send=${send} />
+  </section>`;
 }
 
-function copyCode() {
-  navigator.clipboard.writeText(roomCode).then(() => toast('Code copié !', 'success'));
+const SoundSwitch = ({ state, send }) => html`<label class="check"><input type="checkbox" checked=${state.sound === 'phones'} onChange=${(e) => send({ t: 'sound', sound: e.target.checked ? 'phones' : 'main' })} /> Jouer aussi la musique sur les téléphones des joueurs</label>`;
+
+function Judge({ state, send }) {
+  const { buzz, points, found, track } = state;
+  const team = state.teams.find((t) => t.id === buzz.teamId);
+  const [custom, setCustom] = useState(points.title + points.artist + 1);
+  const yes = (parts, amount, done) => send({ t: 'judge', ok: true, parts, points: amount, done });
+  const both = !found.title && !found.artist;
+  return html`<section class="judge" style=${`--c:${team?.color || '#ffc83d'}`} role="alertdialog" aria-label="Réponse à juger">
+    <h2>${buzz.name}${team && html`<small>${team.name}</small>`}</h2>
+    ${track && html`<p>Réponse : <b>${track.title || '?'}</b>${track.artist && html` de <b>${track.artist}</b>`}</p>`}
+    <div class="verdict">
+      ${!found.title && html`<button class="btn good" onClick=${() => yes(['title'], points.title)}>Titre<small>+${points.title}</small></button>`}
+      ${!found.artist && html`<button class="btn good" onClick=${() => yes(['artist'], points.artist)}>Artiste<small>+${points.artist}</small></button>`}
+      ${both && html`<button class="btn good" onClick=${() => yes(['title', 'artist'], points.title + points.artist, true)}>Les deux<small>+${points.title + points.artist}</small></button>`}
+      <button class="btn bad" onClick=${() => send({ t: 'judge', ok: false })}>Faux</button>
+    </div>
+    <div class="row">
+      <${Stepper} label="Autre nombre" value=${custom} set=${setCustom} />
+      <button class="btn" onClick=${() => yes(['title', 'artist'], custom, true)}>Donner ${custom} et révéler</button>
+      <button class="btn quiet" onClick=${() => send({ t: 'cancelBuzz' })}>Ignorer ce buzz</button>
+    </div>
+  </section>`;
 }
 
-// ─── Statut ───────────────────────────────────────────────────
-function toggleStatus() {
-  const newStatus = status === 'lobby' || status === 'paused' ? 'playing' : 'paused';
-  socket.emit('set-status', { status: newStatus });
-}
-
-function setStatusUI(s) {
-  status = s;
-  const pill = $('header-status');
-  const text = $('status-text');
-  const btn  = $('btn-toggle-status');
-
-  pill.className = `status-pill ${s}`;
-  if (s === 'lobby')   { text.textContent = 'Lobby';      btn.textContent = '▶ Démarrer'; }
-  if (s === 'playing') { text.textContent = 'En jeu';     btn.textContent = '⏸ Pause'; }
-  if (s === 'paused')  { text.textContent = 'En pause';   btn.textContent = '▶ Reprendre'; }
-  if (s === 'buzzed')  { text.textContent = 'Buzzé !';    btn.textContent = '⏸ Pause'; }
-  if (s === 'finished'){ text.textContent = 'Terminée'; }
-}
-
-function endGame() {
-  if (!confirm('Terminer la partie ?')) return;
-  socket.emit('set-status', { status: 'finished' });
-  toast('Partie terminée', 'info');
-}
-
-// ─── Buzz ─────────────────────────────────────────────────────
-function setBuzzUI(player) {
-  buzzedBy = player;
-  const ind = $('buzz-indicator');
-
-  if (player) {
-    ind.textContent = `🔔 ${player.name} a buzzé !`;
-    ind.classList.add('active');
-    $('btn-reset-buzz').disabled = false;
-    $('btn-good-answer').disabled = false;
-    $('btn-wrong-answer').disabled = false;
-  } else {
-    ind.textContent = 'En attente...';
-    ind.classList.remove('active');
-    $('btn-reset-buzz').disabled = true;
-    $('btn-good-answer').disabled = true;
-    $('btn-wrong-answer').disabled = true;
-  }
-}
-
-function resetBuzz() {
-  socket.emit('reset-buzz');
-}
-
-function handleAnswer(correct) {
-  if (!buzzedBy) return;
-
-  socket.emit('answer-result', { correct, playerId: buzzedBy.id });
-
-  if (correct) {
-    socket.emit('update-score', { playerId: buzzedBy.id, delta: pointsPerBuzz });
-    toast(`+${pointsPerBuzz} pt pour ${buzzedBy.name}`, 'success');
-  } else {
-    toast(`Mauvaise réponse de ${buzzedBy.name}`, 'error');
-  }
-  socket.emit('reset-buzz');
-}
-
-// ─── Round ────────────────────────────────────────────────────
-function updateRound(n) {
-  if (n < 1) return;
-  socket.emit('update-round', { round: n });
-}
-
-// ─── Joueurs ──────────────────────────────────────────────────
-function renderPlayers() {
-  const list = $('players-list');
-  const arr = Object.values(players);
-  $('player-count').textContent = arr.length;
-
-  if (arr.length === 0) {
-    list.innerHTML = '<div class="empty-state">En attente de joueurs...</div>';
-    return;
-  }
-
-  list.innerHTML = '';
-  arr.forEach(p => {
-    const team = p.teamId && teams[p.teamId] ? teams[p.teamId] : null;
-    const avatar = p.name.charAt(0).toUpperCase();
-    const color = team ? team.color : '#7c6aff';
-
-    const div = document.createElement('div');
-    div.className = 'player-item';
-    div.innerHTML = `
-      <div class="player-avatar" style="background:${color}22; color:${color};">${avatar}</div>
-      <div class="player-name">
-        ${escHtml(p.name)}
-        ${team ? `<span class="team-badge" style="background:${team.color}22; color:${team.color}; margin-left:.4rem">${escHtml(team.name)}</span>` : ''}
+function Deck({ state, send, yt, volume, setVolume, live }) {
+  const [, refresh] = useState(0);
+  useEffect(() => { const t = setInterval(() => refresh((n) => n + 1), 500); return () => clearInterval(t); }, []);
+  const [drag, setDrag] = useState(null);
+  const { track, phase, found } = state;
+  const running = state.play?.at !== null && state.play;
+  const time = drag ?? (yt.player.current?.time() || 0);
+  const length = yt.player.current?.length() || 0;
+  const blocked = state.blocked && ranking(state).find((r) => r.key === state.blocked);
+  return html`<section class=${`panel deck ${live ? '' : 'away'}`}>
+    <div class=${`yt direct ${yt.blocked ? 'touch' : ''}`} ref=${yt.box}></div>
+    <div class="deck-info">
+      ${track ? html`
+        <p class="count">Morceau ${state.idx + 1} sur ${state.total}</p>
+        <input class="edit title" aria-label="Titre" placeholder="Titre" key=${`t${state.idx}${track.title}`} defaultValue=${track.title} onChange=${(e) => send({ t: 'editTrack', idx: state.idx, title: e.target.value, artist: track.artist })} />
+        <input class="edit" aria-label="Artiste" placeholder="Artiste" key=${`a${state.idx}${track.artist}`} defaultValue=${track.artist} onChange=${(e) => send({ t: 'editTrack', idx: state.idx, title: track.title, artist: e.target.value })} />
+        <p class="found">${found.title && html`<span class="tag ok">Titre : ${found.title}</span>`}${found.artist && html`<span class="tag ok">Artiste : ${found.artist}</span>`}${blocked && html`<span class="tag">${blocked.name} : bloqué</span>`}</p>`
+        : html`<h2>Aucun morceau</h2><p>Colle un lien YouTube ci-dessous pour lancer la musique.</p>`}
+      ${yt.blocked && html`<p class="alert">Le navigateur bloque le son : clique une fois sur la vidéo.</p>`}
+      ${yt.bad && html`<p class="alert">Cette vidéo ne peut pas être lue ici. Passe au morceau suivant.</p>`}
+      ${yt.offline && html`<p class="alert">YouTube ne se charge pas. Vérifie le réseau ou le bloqueur de pub, puis recharge la page.</p>`}
+    </div>
+    ${track && html`<div class="transport">
+      <input type="range" aria-label="Position dans le morceau" min="0" max=${Math.max(1, Math.floor(length))} value=${time}
+        onInput=${(e) => setDrag(+e.target.value)} onChange=${(e) => { send({ t: 'seek', pos: +e.target.value }); setDrag(null); }} />
+      <span class="time">${formatTime(time)} / ${formatTime(length)}</span>
+      <div class="row">
+        <button class="btn main play" disabled=${phase === 'buzzed'} onClick=${() => send({ t: running ? 'pause' : 'play' })}>${running ? 'Pause' : 'Lecture'}</button>
+        <button class="btn" disabled=${phase === 'buzzed'} onClick=${() => send({ t: 'seek', pos: track.start })}>Revenir au début</button>
+        ${phase !== 'reveal' && html`<button class="btn" onClick=${() => send({ t: 'reveal' })}>Révéler la réponse</button>`}
+        <button class=${`btn ${phase === 'reveal' ? 'main' : ''}`} disabled=${phase === 'buzzed' || state.idx >= state.total - 1} onClick=${() => send({ t: 'next' })}>Morceau suivant</button>
+        <label class="volume">Volume <input type="range" min="0" max="100" value=${volume} onInput=${(e) => setVolume(+e.target.value)} /></label>
       </div>
-      <div class="player-score">${p.score}</div>
-      <div class="score-btns">
-        <button class="btn btn-ghost btn-icon btn-sm" onclick="quickScore('${p.id}', 1)" title="+1">+</button>
-        <button class="btn btn-ghost btn-icon btn-sm" onclick="quickScore('${p.id}', -1)" title="-1">−</button>
-      </div>
-      <button class="btn btn-danger btn-icon btn-sm" onclick="kickPlayer('${p.id}')" title="Exclure">✕</button>
-    `;
-    list.appendChild(div);
-  });
+    </div>`}
+  </section>`;
 }
 
-function quickScore(playerId, delta) {
-  socket.emit('update-score', { playerId, delta });
+function Queue({ state, send }) {
+  return html`<section class="panel">
+    <h2>File d’attente</h2>
+    <ol class="queue">${state.tracks.map((t, i) => html`<li class=${i === state.idx ? 'now' : i < state.idx ? 'past' : ''}>
+      <button disabled=${state.phase === 'buzzed'} onClick=${() => send({ t: 'goto', idx: i })}><b>${t.title || 'Sans titre'}</b> ${t.artist}</button></li>`)}</ol>
+    <${AddLinks} onAdd=${(tracks) => send({ t: 'addTracks', tracks })} />
+    <${SoundSwitch} state=${state} send=${send} />
+  </section>`;
 }
 
-function kickPlayer(playerId) {
-  const p = players[playerId];
-  if (!p) return;
-  if (!confirm(`Exclure ${p.name} ?`)) return;
-  socket.emit('kick-player', { playerId });
-}
-
-// ─── Scoreboard ───────────────────────────────────────────────
-function renderScoreboard() {
-  const container = $('scoreboard');
-  const arr = Object.values(players).sort((a, b) => b.score - a.score);
-
-  if (arr.length === 0) {
-    container.innerHTML = '<div class="empty-state">Aucun joueur</div>';
-    return;
-  }
-
-  container.innerHTML = '';
-  arr.forEach((p, i) => {
-    const div = document.createElement('div');
-    div.className = 'score-row';
-    const rankClass = i < 3 ? `rank-${i+1}` : '';
-    const medals = ['🥇', '🥈', '🥉'];
-    const rankDisplay = i < 3 ? medals[i] : `${i+1}`;
-    div.innerHTML = `
-      <div class="score-rank ${rankClass}">${rankDisplay}</div>
-      <div class="score-name">${escHtml(p.name)}</div>
-      <div class="score-pts">${p.score} pt${p.score !== 1 ? 's' : ''}</div>
-    `;
-    container.appendChild(div);
-  });
-}
-
-// ─── Équipes ──────────────────────────────────────────────────
-function renderTeams() {
-  const list = $('teams-list');
-  const arr = Object.values(teams);
-
-  if (arr.length === 0) {
-    list.innerHTML = '<div class="empty-state">Aucune équipe</div>';
-  } else {
-    list.innerHTML = '';
-    arr.forEach(t => {
-      const members = Object.values(players).filter(p => p.teamId === t.id);
-      const div = document.createElement('div');
-      div.className = 'team-item';
-      div.innerHTML = `
-        <div class="team-color-dot" style="background:${t.color}"></div>
-        <div style="flex:1">
-          <div class="team-name-text">${escHtml(t.name)}</div>
-          <div class="text-muted" style="font-size:.78rem">${members.length} joueur${members.length !== 1 ? 's' : ''}</div>
-        </div>
-        <div style="display:flex; align-items:center; gap:.4rem;">
-          <button class="btn btn-ghost btn-icon btn-sm" onclick="teamScore('${t.id}', 1)">+</button>
-          <span class="team-score-val">${t.score}</span>
-          <button class="btn btn-ghost btn-icon btn-sm" onclick="teamScore('${t.id}', -1)">−</button>
-        </div>
-        <button class="btn btn-danger btn-icon btn-sm" onclick="deleteTeam('${t.id}')" title="Supprimer">✕</button>
-      `;
-      list.appendChild(div);
-    });
-  }
-
-  renderAssign();
-}
-
-function teamScore(teamId, delta) {
-  socket.emit('update-team-score', { teamId, delta });
-}
-
-function deleteTeam(teamId) {
-  const t = teams[teamId];
-  if (!t || !confirm(`Supprimer l'équipe "${t.name}" ?`)) return;
-  socket.emit('delete-team', { teamId });
-}
-
-function renderAssign() {
-  const list = $('assign-list');
-  const arr = Object.values(players);
-
-  if (arr.length === 0) {
-    list.innerHTML = '<div class="empty-state">Aucun joueur</div>';
-    return;
-  }
-
-  list.innerHTML = '';
-  arr.forEach(p => {
-    const div = document.createElement('div');
-    div.className = 'player-item';
-
-    const selectOpts = `<option value="">Sans équipe</option>` +
-      Object.values(teams).map(t =>
-        `<option value="${t.id}" ${p.teamId === t.id ? 'selected' : ''}>${escHtml(t.name)}</option>`
-      ).join('');
-
-    div.innerHTML = `
-      <div class="player-name" style="flex:1">${escHtml(p.name)}</div>
-      <select style="width:auto; font-size:.8rem; padding:.3rem .5rem" onchange="assignTeam('${p.id}', this.value)">
-        ${selectOpts}
-      </select>
-    `;
-    list.appendChild(div);
-  });
-}
-
-function assignTeam(playerId, teamId) {
-  socket.emit('assign-team', { playerId, teamId: teamId || null });
-}
-
-// ─── Modal équipe ─────────────────────────────────────────────
-function openTeamModal() {
-  selectedColor = TEAM_COLORS[Object.keys(teams).length % TEAM_COLORS.length];
-  buildColorPicker();
-  $('team-name-input').value = '';
-  $('modal-team').classList.remove('hidden');
-  setTimeout(() => $('team-name-input').focus(), 50);
-}
-
-function confirmCreateTeam() {
-  const name = $('team-name-input').value.trim();
-  if (!name) { $('team-name-input').focus(); return; }
-  socket.emit('create-team', { name, color: selectedColor });
-  closeModal('modal-team');
-}
-
-document.addEventListener('keydown', e => {
-  if (e.key === 'Escape') {
-    closeModal('modal-team');
-    closeModal('modal-score');
-  }
-  if (e.key === 'Enter' && !$('modal-team').classList.contains('hidden')) {
-    confirmCreateTeam();
-  }
-});
-
-// ─── Modal points manuels ─────────────────────────────────────
-function openManualScore() {
-  const list = $('modal-score-list');
-  const arr = Object.values(players).sort((a, b) => b.score - a.score);
-
-  if (arr.length === 0) {
-    list.innerHTML = '<div class="empty-state">Aucun joueur</div>';
-  } else {
-    list.innerHTML = '';
-    arr.forEach(p => {
-      const div = document.createElement('div');
-      div.className = 'player-item';
-      div.style.marginBottom = '.4rem';
-      div.innerHTML = `
-        <div class="player-name" style="flex:1">${escHtml(p.name)}</div>
-        <div style="display:flex; align-items:center; gap:.4rem;">
-          <button class="btn btn-danger btn-sm" onclick="manualDelta('${p.id}', -1)">−1</button>
-          <button class="btn btn-danger btn-sm" onclick="manualDelta('${p.id}', -5)">−5</button>
-          <span class="player-score" id="ms-score-${p.id}">${p.score}</span>
-          <button class="btn btn-success btn-sm" onclick="manualDelta('${p.id}', 1)">+1</button>
-          <button class="btn btn-success btn-sm" onclick="manualDelta('${p.id}', 5)">+5</button>
-        </div>
-      `;
-      list.appendChild(div);
-    });
-  }
-
-  $('modal-score').classList.remove('hidden');
-}
-
-function manualDelta(playerId, delta) {
-  socket.emit('update-score', { playerId, delta });
-  // Mise à jour optimiste de l'affichage dans la modal
-  const el = document.getElementById(`ms-score-${playerId}`);
-  if (el && players[playerId]) {
-    el.textContent = Math.max(0, players[playerId].score + delta);
-  }
-}
-
-function closeModal(id) {
-  $(id).classList.add('hidden');
-}
-
-// ─── YouTube ──────────────────────────────────────────────────
-window.onYouTubeIframeAPIReady = function () {
-  ytReady = true;
-};
-
-function parseYouTubeUrl(url) {
-  const patterns = [
-    /[?&]v=([^&#]+)/,
-    /youtu\.be\/([^?&#]+)/,
-    /youtube\.com\/embed\/([^?&#]+)/,
-    /youtube\.com\/shorts\/([^?&#]+)/,
-  ];
-  for (const p of patterns) {
-    const m = url.match(p);
-    if (m) return { videoId: m[1], playlistId: null };
-  }
-  const plMatch = url.match(/[?&]list=([^&#]+)/);
-  if (plMatch) return { videoId: null, playlistId: plMatch[1] };
-  return null;
-}
-
-function loadYoutube() {
-  const url = $('yt-url-input').value.trim();
-  if (!url) return;
-
-  const parsed = parseYouTubeUrl(url);
-  if (!parsed) {
-    toast('URL YouTube invalide', 'error');
-    return;
-  }
-
-  $('yt-placeholder').classList.add('hidden');
-  $('yt-wrapper').classList.remove('hidden');
-
-  if (ytPlayer && typeof ytPlayer.loadVideoById === 'function') {
-    if (parsed.videoId) {
-      ytPlayer.loadVideoById(parsed.videoId);
-    } else if (parsed.playlistId) {
-      ytPlayer.loadPlaylist({ listType: 'playlist', list: parsed.playlistId });
-    }
-  } else {
-    const playerVars = {
-      controls: 1,
-      rel: 0,
-      modestbranding: 1,
-    };
-    if (parsed.playlistId) {
-      playerVars.listType = 'playlist';
-      playerVars.list = parsed.playlistId;
-    }
-
-    ytPlayer = new YT.Player('yt-player', {
-      height: '100%', width: '100%',
-      videoId: parsed.videoId || '',
-      playerVars,
-      events: {
-        onReady: () => {
-          ytReady = true;
-          toast('Lecteur prêt', 'success');
-        },
-        onStateChange: (e) => {
-          // Sync automatique si l'animateur interagit directement dans le player
-          if (e.data === YT.PlayerState.PLAYING && $('yt-sync-toggle').checked) {
-            syncYt('play');
-          }
-          if (e.data === YT.PlayerState.PAUSED && $('yt-sync-toggle').checked) {
-            syncYt('pause');
-          }
-        },
-      },
-    });
-  }
-
-  currentVideoId = parsed.videoId;
-  currentPlaylistId = parsed.playlistId;
-
-  if ($('yt-sync-toggle').checked) {
-    socket.emit('youtube-sync', {
-      action: 'load',
-      videoId: parsed.videoId,
-      playlistId: parsed.playlistId,
-      currentTime: 0,
-    });
-  }
-}
-
-function ytPlay() {
-  if (!ytPlayer) return;
-  ytPlayer.playVideo();
-  if ($('yt-sync-toggle').checked) syncYt('play');
-}
-
-function ytPause() {
-  if (!ytPlayer) return;
-  ytPlayer.pauseVideo();
-  if ($('yt-sync-toggle').checked) syncYt('pause');
-}
-
-function ytNext() {
-  if (!ytPlayer) return;
-  ytPlayer.nextVideo();
-  if ($('yt-sync-toggle').checked) syncYt('next');
-}
-
-function ytPrev() {
-  if (!ytPlayer) return;
-  ytPlayer.previousVideo();
-  if ($('yt-sync-toggle').checked) syncYt('prev');
-}
-
-function ytToggleMute() {
-  if (!ytPlayer) return;
-  ytMuted = !ytMuted;
-  ytMuted ? ytPlayer.mute() : ytPlayer.unMute();
-  $('btn-yt-mute').textContent = ytMuted ? '🔊 Son' : '🔇 Mute';
-}
-
-function syncYt(action) {
-  const ct = ytPlayer ? ytPlayer.getCurrentTime() : 0;
-  socket.emit('youtube-sync', { action, currentTime: ct });
-}
-
-// ─── Socket events ────────────────────────────────────────────
-socket.on('player-joined', ({ players: p }) => {
-  players = p;
-  renderPlayers();
-  renderScoreboard();
-  renderAssign();
-  toast(`Un joueur a rejoint la partie`, 'info');
-});
-
-socket.on('sync-new-player', ({ socketId }) => {
-  if (!ytPlayer || !ytReady) return;
-  const ct = ytPlayer.getCurrentTime() || 0;
-  socket.emit('youtube-sync-direct', {
-    socketId,
-    action: 'load',
-    videoId: currentVideoId,
-    playlistId: currentPlaylistId,
-    currentTime: ct,
-  });
-});
-
-socket.on('player-left', ({ playerName, players: p }) => {
-  players = p;
-  renderPlayers();
-  renderScoreboard();
-  renderAssign();
-  toast(`${playerName} a quitté la partie`, 'info');
-});
-
-socket.on('buzzed', ({ player }) => {
-  setBuzzUI(player);
-  setStatusUI('buzzed');
-  if (ytPlayer && typeof ytPlayer.pauseVideo === 'function') {
-    ytPlayer.pauseVideo();
-  }
-});
-
-socket.on('buzz-reset', () => {
-  setBuzzUI(null);
-  setStatusUI(status === 'buzzed' ? 'playing' : status);
-});
-
-socket.on('status-changed', ({ status: s, buzzedBy: bz }) => {
-  setStatusUI(s);
-  if (s !== 'buzzed') setBuzzUI(null);
-});
-
-socket.on('scores-updated', ({ players: p, teams: t }) => {
-  players = p;
-  teams = t;
-  renderPlayers();
-  renderScoreboard();
-  renderTeams();
-});
-
-socket.on('teams-updated', ({ teams: t }) => {
-  teams = t;
-  renderTeams();
-});
-
-socket.on('players-updated', ({ players: p }) => {
-  players = p;
-  renderPlayers();
-  renderAssign();
-});
-
-socket.on('round-updated', ({ round: r }) => {
-  round = r;
-  $('round-val').textContent = r;
-});
-
-// ─── Toast & utils ────────────────────────────────────────────
-function toast(msg, type = 'info') {
-  const container = $('toasts');
-  const el = document.createElement('div');
-  el.className = `toast ${type}`;
-  el.textContent = msg;
-  container.appendChild(el);
-  setTimeout(() => el.remove(), 3500);
-}
-
-function showError(id, msg) {
-  const el = $(id);
-  el.textContent = msg;
-  el.classList.remove('hidden');
-  setTimeout(() => el.classList.add('hidden'), 4000);
-}
-
-function escHtml(str) {
-  return str.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+function Teams({ state, send }) {
+  const groups = [...state.teams, { id: null, name: state.teams.length ? 'Sans équipe' : 'Joueurs', color: '#e9dcc0' }];
+  const plus = (target, delta, name) => html`<button class="pm" aria-label=${`${delta > 0 ? 'Ajouter' : 'Retirer'} 1 point à ${name}`} onClick=${() => send({ t: 'score', ...target, delta })}>${delta > 0 ? '+' : '−'}</button>`;
+  return html`<section class="teams">
+    <h2>Scores et équipes</h2>
+    ${groups.map((g) => {
+      const members = state.players.filter((p) => p.teamId === g.id);
+      if (g.id === null && !members.length && state.teams.length) return null;
+      return html`<article key=${g.id} style=${`--c:${g.color}`}>
+        <header>
+          ${g.id ? html`<input aria-label="Nom de l’équipe" defaultValue=${g.name} key=${g.name} maxlength="24" onChange=${(e) => send({ t: 'renameTeam', teamId: g.id, name: e.target.value })} />
+            ${plus({ teamId: g.id }, -1, g.name)}<strong>${g.score}</strong>${plus({ teamId: g.id }, 1, g.name)}` : html`<b>${g.name}</b>`}
+        </header>
+        <ul>${members.map((p) => html`<li key=${p.id} class=${p.online ? '' : 'off'}>
+          <span>${p.name}${!p.online && html` <small>déconnecté</small>`}</span>
+          ${!g.id && html`${plus({ playerId: p.id }, -1, p.name)}<strong>${p.score}</strong>${plus({ playerId: p.id }, 1, p.name)}`}
+          <select aria-label=${`Déplacer ${p.name}`} value="" onChange=${(e) => {
+            const v = e.target.value;
+            e.target.value = '';
+            if (v === 'kick') { if (confirm(`Exclure ${p.name} de la partie ?`)) send({ t: 'kick', playerId: p.id }); } else if (v) send({ t: 'move', playerId: p.id, teamId: v === 'none' ? null : v });
+          }}>
+            <option value="">Déplacer</option>
+            ${state.teams.filter((t) => t.id !== g.id).map((t) => html`<option value=${t.id}>${t.name}</option>`)}
+            ${g.id && html`<option value="none">Sans équipe</option>`}
+            <option value="kick">Exclure</option>
+          </select>
+        </li>`)}
+        ${!members.length && html`<li class="empty">${g.id ? html`Personne pour l’instant <button class="textlink" onClick=${() => send({ t: 'removeTeam', teamId: g.id })}>Supprimer</button>` : 'Personne pour l’instant'}</li>`}</ul>
+      </article>`;
+    })}
+    <div class="row">
+      ${state.teams.length < 8 && html`<button class="btn" onClick=${() => send({ t: 'addTeam' })}>Ajouter une équipe</button>`}
+      ${state.teams.length > 1 && html`<button class="btn" onClick=${() => (state.phase === 'lobby' || confirm('Mélanger toutes les équipes ?')) && send({ t: 'draw' })}>Tirer au sort</button>`}
+    </div>
+  </section>`;
 }

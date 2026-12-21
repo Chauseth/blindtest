@@ -1,0 +1,134 @@
+// Fonctions de texte partagées entre le navigateur et le serveur.
+
+export const VIDEO_ID = /^[\w-]{11}$/;
+
+/** Extrait les vidéos et playlists d'un texte collé (un ou plusieurs liens). */
+export function parseLinks(text) {
+  const out = [];
+  const seen = new Set();
+  const add = (item) => {
+    const key = item.videoId || item.playlistId;
+    if (!seen.has(key)) { seen.add(key); out.push(item); }
+  };
+  for (const word of String(text).split(/[\s,<>"]+/)) {
+    if (!/youtu\.?be/i.test(word)) continue;
+    let url;
+    try { url = new URL(/^https?:/i.test(word) ? word : `https://${word}`); } catch { continue; }
+    const host = url.hostname.replace(/^(www|m|music)\./, '');
+    if (!['youtube.com', 'youtu.be', 'youtube-nocookie.com'].includes(host)) continue;
+    const parts = url.pathname.split('/').filter(Boolean);
+    let id = url.searchParams.get('v');
+    if (!id && host === 'youtu.be') id = parts[0];
+    if (!id && ['shorts', 'embed', 'live', 'v'].includes(parts[0])) id = parts[1];
+    const list = url.searchParams.get('list');
+    if (id && VIDEO_ID.test(id)) {
+      add({ videoId: id, start: parseTime(url.searchParams.get('t') || url.searchParams.get('start')) });
+    } else if (list && /^[\w-]{10,64}$/.test(list)) {
+      add({ playlistId: list });
+    }
+  }
+  return out;
+}
+
+/** « 1:23 », « 83 », « 1m23s » → secondes. */
+export function parseTime(value) {
+  const s = String(value ?? '').trim().toLowerCase();
+  if (!s) return 0;
+  if (s.includes(':')) return s.split(':').reduce((acc, p) => acc * 60 + (parseInt(p, 10) || 0), 0);
+  const m = s.match(/^(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s?)?$/);
+  return m ? (+m[1] || 0) * 3600 + (+m[2] || 0) * 60 + (+m[3] || 0) : 0;
+}
+
+export function formatTime(seconds) {
+  const s = Math.max(0, Math.floor(seconds || 0));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+}
+
+const NOISE = /official|officiel|clip|video|vidéo|audio|lyric|paroles|visuali[sz]er|\bhd\b|\bhq\b|\b4k\b|remaster|\bmv\b|\bm\/v\b|\blive\b|version|explicit|prod\b/i;
+
+/** Devine artiste et titre à partir du titre de la vidéo et du nom de la chaîne. */
+export function guessTrack(videoTitle, channel = '') {
+  let text = String(videoTitle)
+    .replace(/[([{][^)\]}]*[)\]}]/g, (m) => (NOISE.test(m) ? ' ' : m))
+    .replace(/\s[|•]\s.*$/, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  const strip = (s) => s
+    .replace(/\s+(official|officiel)?\s*(music\s+)?(video|audio|clip|lyrics)(\s+(officiel|official))?$/i, '')
+    .replace(/^["“”«»'\s]+|["“”«»'\s]+$/g, '')
+    .trim();
+  const owner = String(channel).replace(/\s+-\s+Topic$/i, '').replace(/VEVO$/i, '').replace(/\s+(official|officiel)$/i, '').trim();
+  const m = text.match(/^(.+?)\s+[-–—]\s+(.+)$/) || text.match(/^(.+?):\s+(.+)$/);
+  if (!m) return { artist: owner, title: strip(text) || text };
+  let [, artist, title] = m;
+  // « Titre - Artiste » : la chaîne permet de repérer l'ordre inversé.
+  if (owner && normalize(strip(title)) === normalize(owner)) [artist, title] = [title, artist];
+  return { artist: strip(artist), title: strip(title) || title };
+}
+
+export function normalize(s) {
+  return String(s ?? '')
+    .toLowerCase()
+    .replace(/œ/g, 'oe').replace(/æ/g, 'ae').replace(/ß/g, 'ss')
+    .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .replace(/['’`.]/g, '')
+    .replace(/&|\+/g, ' and ')
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .trim()
+    .replace(/\s+/g, ' ');
+}
+
+function distance(a, b, max) {
+  if (Math.abs(a.length - b.length) > max) return max + 1;
+  let prev = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    const row = [i];
+    for (let j = 1; j <= b.length; j++) {
+      row[j] = Math.min(prev[j] + 1, row[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    }
+    prev = row;
+  }
+  return prev[b.length];
+}
+
+const SMALL = new Set(['the', 'a', 'an', 'le', 'la', 'les', 'l', 'un', 'une', 'and', 'et']);
+
+function targets(value, kind) {
+  const raw = String(value ?? '');
+  const base = raw.replace(/[([{][^)\]}]*[)\]}]/g, ' ').replace(/\b(feat|ft|featuring)\b.*$/i, ' ');
+  const list = [raw, base];
+  if (kind === 'artist') {
+    list.push(...raw.replace(/[()[\]]/g, ' ').split(/,|&|\+|\/|;|\s(?:x|et|and|feat\.?|ft\.?|featuring|avec)\s/i));
+  }
+  const out = new Set();
+  for (const item of list) {
+    const words = normalize(item).split(' ').filter(Boolean);
+    const useful = words.filter((w) => !SMALL.has(w));
+    const kept = useful.length ? useful : words;
+    if (kept.length) out.add(kept.join(' '));
+  }
+  return [...out];
+}
+
+/** 'exact' si la proposition contient la bonne réponse (fautes tolérées), 'close' si elle s'en approche, sinon null. */
+export function matchAnswer(guess, expected, kind = 'title') {
+  const all = normalize(guess).split(' ').filter(Boolean);
+  const useful = all.filter((w) => !SMALL.has(w));
+  const words = useful.length ? useful : all;
+  if (!words.length) return null;
+  let best = null;
+  for (const target of targets(expected, kind)) {
+    const joined = target.replace(/ /g, '');
+    const n = target.split(' ').length;
+    const allowed = joined.length <= 3 ? 0 : joined.length <= 6 ? 1 : Math.floor(joined.length * 0.2);
+    const near = joined.length <= 3 ? 0 : Math.floor(joined.length * 0.4);
+    for (let size = Math.max(1, n - 1); size <= n + 1; size++) {
+      for (let i = 0; i + size <= words.length; i++) {
+        const d = distance(words.slice(i, i + size).join(''), joined, near);
+        if (d <= allowed) return 'exact';
+        if (d <= near) best = 'close';
+      }
+    }
+  }
+  return best;
+}
