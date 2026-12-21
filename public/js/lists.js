@@ -2,7 +2,7 @@ import { Copy, Link, Logo, go, html, plural, useEffect, useRef, useState } from 
 import { api } from './net.js';
 import { groupCode } from './store.js';
 import { formatTime, parseLinks, parseTime } from './text.js';
-import { Player, playlistIds } from './youtube.js';
+import { Player, playlistIds, videoInfo } from './youtube.js';
 
 export const songs = (n) => plural(n, 'morceau').replace('morceaus', 'morceaux');
 
@@ -76,7 +76,7 @@ export async function readLinks(text, onProgress = () => {}) {
   await Promise.all(Array.from({ length: 6 }, async () => {
     for (let job = queue.shift(); job; job = queue.shift()) {
       const [v, i] = job;
-      const info = await api(`video/${v.videoId}`).catch(() => ({ playable: null }));
+      const info = await videoInfo(v.videoId);
       out[i] = { videoId: v.videoId, start: v.start, title: info.title || '', artist: info.artist || '', playable: info.playable };
       onProgress(`${++done} sur ${videos.length}…`);
     }

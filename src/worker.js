@@ -1,6 +1,5 @@
 import { DurableObject } from 'cloudflare:workers';
 import { clean, cleanTracks, createGame, join, nextDeadline, ownerAction, playerAction, tick, view } from './game.js';
-import { VIDEO_ID, guessTrack } from '../public/js/text.js';
 
 const LETTERS = 'BCDFGHJKLMNPQRSTVWXZ';
 const ROOM_TTL = 24 * 3600 * 1000;
@@ -60,7 +59,6 @@ export default {
       if (method === 'DELETE' && id) { await group.remove(id); return json({ ok: true }); }
     }
 
-    if (path[0] === 'video' && path[1] && method === 'GET') return videoInfo(path[1]);
     return fail('Introuvable.', 404);
   },
 };
@@ -85,25 +83,6 @@ async function createRoom(data, env) {
     if (await room.create({ ...data, tracks, code, ownerToken })) return json({ code, ownerToken });
   }
   return fail('Impossible de créer la partie, réessaie.', 503);
-}
-
-/** Titre public de la vidéo, et si YouTube autorise sa lecture hors de son site. */
-async function videoInfo(id) {
-  if (!VIDEO_ID.test(id)) return fail('Vidéo invalide.');
-  const target = `https://www.youtube.com/watch?v=${id}`;
-  try {
-    const res = await fetch(`https://www.youtube.com/oembed?format=json&url=${encodeURIComponent(target)}`, {
-      signal: AbortSignal.timeout(6000),
-      cf: { cacheTtl: 86400, cacheEverything: true },
-    });
-    if (res.ok) {
-      const data = await res.json();
-      return json({ playable: true, ...guessTrack(data.title, data.author_name) });
-    }
-    // 401/403 : intégration interdite. 400/404 : vidéo absente ou privée.
-    if ([400, 401, 403, 404].includes(res.status)) return json({ playable: false });
-  } catch { /* YouTube injoignable : on laisse remplir à la main */ }
-  return json({ playable: null });
 }
 
 /** Les listes de musiques d'un groupe d'amis. */

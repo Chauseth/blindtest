@@ -1,4 +1,6 @@
 // Lecteur YouTube piloté par l'état de la partie.
+import { guessTrack } from './text.js';
+
 let loading;
 export function loadApi() {
   loading ||= new Promise((resolve, reject) => {
@@ -161,4 +163,19 @@ export async function playlistIds(list) {
     yt?.destroy?.();
     box.remove();
   }
+}
+
+/** Artiste et titre de la vidéo, et si YouTube autorise sa lecture hors de son site (null : on ne sait pas). */
+export async function videoInfo(id) {
+  try {
+    const url = `https://www.youtube.com/oembed?format=json&url=${encodeURIComponent(`https://www.youtube.com/watch?v=${id}`)}`;
+    const res = await fetch(url, { signal: AbortSignal.timeout(8000) });
+    if (res.ok) {
+      const data = await res.json();
+      return { playable: true, ...guessTrack(data.title, data.author_name) };
+    }
+    // 401/403 : intégration interdite. 400/404 : vidéo absente ou privée.
+    if ([400, 401, 403, 404].includes(res.status)) return { playable: false };
+  } catch { /* YouTube injoignable : on laisse remplir à la main */ }
+  return { playable: null };
 }

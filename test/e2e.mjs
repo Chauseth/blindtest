@@ -27,10 +27,10 @@ const FAKE_YT = `window.YT = { Player: class {
   getPlaylist() { return ['ccccccccccc', 'ddddddddddd']; } destroy() { this.f.remove(); }
 } }; setTimeout(() => window.onYouTubeIframeAPIReady?.(), 20);`;
 const VIDEOS = {
-  aaaaaaaaaaa: { playable: true, artist: 'Queen', title: 'Bohemian Rhapsody' },
-  bbbbbbbbbbb: { playable: true, artist: 'Stromae', title: 'Formidable' },
-  ccccccccccc: { playable: true, artist: 'Daft Punk', title: 'Get Lucky' },
-  ddddddddddd: { playable: false },
+  aaaaaaaaaaa: { artist: 'Queen', title: 'Bohemian Rhapsody' },
+  bbbbbbbbbbb: { artist: 'Stromae', title: 'Formidable' },
+  ccccccccccc: { artist: 'Daft Punk', title: 'Get Lucky' },
+  ddddddddddd: {},
 };
 
 const browser = await chromium.launch();
@@ -39,7 +39,11 @@ async function device(name, options = {}, init) {
   const context = await browser.newContext({ viewport: { width: 1360, height: 850 }, deviceScaleFactor: SHOTS ? 2 : 1, ...options });
   await context.route('https://www.youtube.com/iframe_api', (r) => r.fulfill({ contentType: 'text/javascript', body: FAKE_YT }));
   await context.route('https://i.ytimg.com/**', (r) => r.abort());
-  await context.route('**/api/video/*', (r) => r.fulfill({ json: VIDEOS[r.request().url().split('/').pop()] }));
+  await context.route('https://www.youtube.com/oembed?*', (r) => {
+    const video = VIDEOS[r.request().url().slice(-11)];
+    const headers = { 'Access-Control-Allow-Origin': '*' };
+    return r.fulfill(video.title ? { headers, json: { title: `${video.artist} - ${video.title} (Official Video)`, author_name: video.artist } } : { headers, status: 401 });
+  });
   if (init) await context.addInitScript(init);
   const page = await context.newPage();
   page.setDefaultTimeout(12000);
