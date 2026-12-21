@@ -191,7 +191,9 @@ async function auto() {
   const [ana, bob] = await Promise.all([phone('ana2'), phone('bob2')]);
   await Promise.all([enter(ana, code, 'Ana'), enter(bob, code, 'Bob')]);
   await waitText(screen, 'Bob');
-  await screen.button('Lancer la partie').click();
+  await screen.shot('auto-salle');
+  await ana.shot('auto-joueur-salle');
+  await bob.button('Lancer la partie').click();
   await ana.locator('.countdown').first().waitFor();
   await ana.locator('.timer').waitFor();
   await screen.waitForFunction(() => window.yt?.state === 1);
@@ -211,8 +213,17 @@ async function auto() {
   await waitText(screen, 'Morceau 2 sur 4');
   await screen.locator('.timer').waitFor();
   await screen.button('Pause').click();
-  await waitText(ana, 'Pause');
-  await screen.button('Reprendre').click();
+  // Un joueur reprend puis remet en pause : la musique suit sur l'écran.
+  await ana.button('Reprendre').click();
+  await screen.waitForFunction(() => window.yt.state === 1);
+  await ana.button('Pause').click();
+  await screen.waitForFunction(() => window.yt.state === 2);
+  await bob.button('Reprendre').click();
+  // Le son passe sur les téléphones en cours de partie.
+  await screen.getByLabel('Jouer la musique sur les téléphones').check();
+  await bob.waitForFunction(() => window.yt?.state === 1);
+  assert.equal(await screen.locator('iframe').count(), 0, 'l’écran se tait');
+  await screen.getByLabel('Jouer la musique sur les téléphones').uncheck();
   await screen.button('Terminer').click();
   await waitText(ana, 'Ana gagne');
   await screen.button('Rejouer').click();

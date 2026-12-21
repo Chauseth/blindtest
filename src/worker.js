@@ -1,5 +1,5 @@
 import { DurableObject } from 'cloudflare:workers';
-import { clean, cleanTracks, createGame, draw, int, join, nextDeadline, ownerAction, playerAction, tick, view } from './game.js';
+import { clean, cleanTracks, createGame, draw, int, join, mayControl, nextDeadline, ownerAction, playerAction, tick, view } from './game.js';
 
 const LETTERS = 'BCDFGHJKLMNPQRSTVWXZ';
 const ROOM_TTL = 24 * 3600 * 1000;
@@ -66,7 +66,9 @@ export default {
 async function createRoom(data, env) {
   if (!data) return fail('Demande illisible.');
   let lists = [];
-  const ids = Array.isArray(data.listIds) ? [...new Set(data.listIds.map(String))].slice(0, 100) : [];
+  // « listId » : pages restées ouvertes depuis la version à une seule liste.
+  const asked = Array.isArray(data.listIds) ? data.listIds : [data.listId].filter(Boolean);
+  const ids = [...new Set(asked.map(String))].slice(0, 100);
   if (ids.length) {
     const key = groupKey(data.group);
     const found = key ? await env.GROUPS.get(env.GROUPS.idFromName(key)).many(ids) : [];
@@ -221,11 +223,12 @@ export class Room extends DurableObject {
     } else {
       const player = this.game.players[who.playerId];
       if (player) changed = playerAction(this.game, player, msg, now, this.online());
-      if (who.owner && msg.t === 'start' && this.game.started && ['lobby', 'finished'].includes(this.game.phase)) {
+      const control = mayControl(this.game, { owner: who.owner, player }, msg);
+      if (control && msg.t === 'start' && this.game.started && ['lobby', 'finished'].includes(this.game.phase)) {
         this.game.started = false;
         await this.redraw();
       }
-      if (!changed && who.owner) changed = ownerAction(this.game, msg, now, this.online());
+      if (!changed && control) changed = ownerAction(this.game, msg, now, this.online());
     }
     if (!changed) return;
     // On diffuse avant d'écrire pour que le buzzer paraisse instantané.

@@ -239,6 +239,13 @@ function skipBroken(state, now) {
   goTo(state, state.idx + 1, now);
 }
 
+/** Sans animateur, chaque joueur peut lancer, mettre en pause, reprendre et passer à la suite après la réponse. */
+export function mayControl(state, { owner, player }, msg) {
+  if (owner) return true;
+  if (!player || state.mode !== 'auto') return false;
+  return ['start', 'play', 'pause'].includes(msg.t) || (msg.t === 'next' && state.phase === 'reveal');
+}
+
 /** Applique une commande de l'animateur (ou du créateur en mode sans animateur). */
 export function ownerAction(state, msg, now, online = []) {
   const player = state.players[msg.playerId];

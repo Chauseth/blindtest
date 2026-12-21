@@ -98,7 +98,7 @@ export function Create() {
       </fieldset>
       <fieldset><legend>D’où vient la musique ?</legend>
         <div class="choices">
-          <${Choice} name="sound" value="main" current=${sound} set=${setSound} title="De cet appareil" text="Vous êtes dans la même pièce, ou tu partages ton son en appel." />
+          <${Choice} name="sound" value="main" current=${sound} set=${setSound} title="De cet appareil" text=${auto ? 'Vous êtes dans la même pièce : cet écran passe la musique, et chacun joue sur son téléphone, toi aussi.' : 'Vous êtes dans la même pièce, ou tu partages ton son en appel.'} />
           <${Choice} name="sound" value="phones" current=${sound} set=${setSound} title="De chaque téléphone" text="Vous jouez à distance : chacun entend la musique chez soi." />
         </div>
       </fieldset>

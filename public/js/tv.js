@@ -1,4 +1,4 @@
-import { Answer, AutoControls, Disc, Gone, Invite, Offline, Podium, Scores, Timer, html, ranking, useEffect, useGameSounds, useRoom, useYouTube } from './ui.js';
+import { go, Answer, AutoControls, Disc, Gone, Invite, Offline, Podium, Scores, Timer, html, ranking, useEffect, useGameSounds, useRoom, useYouTube } from './ui.js';
 import { remember } from './home.js';
 import { ownerToken } from './store.js';
 import { keepAwake } from './sound.js';
@@ -35,7 +35,9 @@ export function Tv({ code }) {
         ${speaker ? html`<${Disc} yt=${yt} spinning=${playing || phase === 'reveal'} show=${phase === 'reveal'} />`
           : !buzz && !['lobby', 'reveal'].includes(phase) && html`<div class=${`disc ${playing ? 'spin' : ''}`}></div>`}
         </div>
+        ${control && phase === 'lobby' && html`<p>Cette page est l’écran commun. Chacun joue sur son téléphone, toi aussi.</p>`}
         ${control && html`<${AutoControls} state=${state} send=${send} />`}
+        ${control && phase === 'lobby' && html`<button class="btn quiet" onClick=${() => { send({ t: 'sound', sound: 'phones' }); setTimeout(() => go(`/${code}`), 150); }}>Pas d’écran commun ? Jouer sur cet appareil</button>`}
       </section>
       <section class="board">
         ${state.players.length ? html`<${Scores} rows=${ranking(state)} state=${state} />` : html`<p>Les joueurs apparaîtront ici.</p>`}

@@ -200,23 +200,27 @@ export const Answer = ({ track }) => track && html`
     <div><h2>${track.title || 'Titre non renseigné'}</h2><p>${track.artist}</p></div>
   </div>`;
 
-/** Boutons du créateur quand il n'y a pas d'animateur. */
+/** Commandes d'une partie sans animateur : tout le monde peut lancer et mettre en pause, le créateur a le reste en plus. */
 export function AutoControls({ state, send }) {
-  const { phase } = state;
+  const { phase, owner } = state;
+  const act = (t) => () => send({ t });
+  const sound = owner && html`<label class="check"><input type="checkbox" checked=${state.sound === 'phones'} onChange=${(e) => send({ t: 'sound', sound: e.target.checked ? 'phones' : 'main' })} /> Jouer la musique sur les téléphones</label>`;
   if (phase === 'lobby') {
+    const n = state.players.length;
     return html`<div class="controls">
-      ${state.teams.length > 0 && html`<button class="btn" onClick=${() => send({ t: 'draw' })}>Tirer les équipes au sort</button>`}
-      <button class="btn main" disabled=${!state.players.length} onClick=${() => send({ t: 'start' })}>${state.players.length ? 'Lancer la partie' : 'En attente de joueurs…'}</button>
-    </div>`;
+      ${owner && state.teams.length > 0 && n > 0 && html`<button class="btn" onClick=${act('draw')}>Tirer les équipes au sort</button>`}
+      <button class="btn main" disabled=${!n} onClick=${act('start')}>${n ? `Lancer la partie à ${n}` : 'En attente de joueurs…'}</button>
+    </div>${sound}`;
   }
   if (phase === 'finished') {
-    return html`<div class="controls"><button class="btn" onClick=${() => send({ t: 'lobby' })}>Changer les équipes</button><button class="btn main" onClick=${() => send({ t: 'start' })}>Rejouer</button></div>`;
+    return html`<div class="controls">${owner && html`<button class="btn" onClick=${act('lobby')}>Changer les équipes</button>`}<button class="btn main" onClick=${act('start')}>Rejouer</button></div>`;
   }
   return html`<div class="controls">
     ${phase === 'playing' && (state.paused
-      ? html`<button class="btn main" onClick=${() => send({ t: 'play' })}>Reprendre</button>`
-      : html`<button class="btn" onClick=${() => send({ t: 'pause' })}>Pause</button>`)}
-    <button class="btn" onClick=${() => send({ t: phase === 'playing' ? 'reveal' : 'next' })}>${phase === 'playing' ? 'Voir la réponse' : 'Morceau suivant'}</button>
-    <button class="btn quiet" onClick=${() => confirm('Terminer la partie maintenant ?') && send({ t: 'finish' })}>Terminer</button>
-  </div>`;
+      ? html`<button class="btn main" onClick=${act('play')}>Reprendre</button>`
+      : html`<button class="btn" onClick=${act('pause')}>Pause</button>`)}
+    ${phase === 'reveal' && html`<button class="btn" onClick=${act('next')}>Morceau suivant</button>`}
+    ${owner && phase === 'playing' && html`<button class="btn" onClick=${act('reveal')}>Voir la réponse</button>`}
+    ${owner && html`<button class="btn quiet" onClick=${() => confirm('Terminer la partie maintenant ?') && send({ t: 'finish' })}>Terminer</button>`}
+  </div>${sound}`;
 }

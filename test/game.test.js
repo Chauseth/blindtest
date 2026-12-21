@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { COUNTDOWN, createGame, draw, join, ownerAction, playerAction, tick, view } from '../src/game.js';
+import { COUNTDOWN, createGame, draw, join, mayControl, ownerAction, playerAction, tick, view } from '../src/game.js';
 import { formatTime, guessTrack, matchAnswer, parseLinks, parseTime } from '../public/js/text.js';
 
 const TRACKS = [
@@ -105,6 +105,19 @@ test('mélange de plusieurs listes : parts égales, sans doublon, sans redite', 
   const second = draw(lists, 15, played);
   assert.ok(second.every((t) => !played.includes(t.videoId)));
   assert.equal(draw([list('a', 4)], 6, ['a0', 'a1']).length, 4, 'les anciens complètent quand il n’y a plus rien');
+});
+
+test('sans animateur, chaque joueur lance et met en pause, mais ne donne pas de points', () => {
+  const { g, a, own } = setup({ mode: 'auto' });
+  const may = (t) => mayControl(g, { owner: false, player: a }, { t });
+  assert.ok(may('start') && may('pause') && may('play'));
+  own({ t: 'start' }, 0);
+  for (const t of ['score', 'kick', 'reveal', 'finish', 'next', 'sound']) assert.equal(may(t), false, t);
+  own({ t: 'reveal' }, 6000);
+  assert.ok(may('next'));
+  assert.equal(mayControl(g, { owner: false, player: undefined }, { t: 'pause' }), false);
+  const hosted = setup();
+  assert.equal(mayControl(hosted.g, { owner: false, player: hosted.a }, { t: 'play' }), false);
 });
 
 test('retour avec le même téléphone, pseudos uniques', () => {
