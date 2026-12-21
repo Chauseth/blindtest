@@ -1,0 +1,208 @@
+import { html, useEffect, useRef, useState } from '/vendor/preact-htm.js';
+import qrcode from '/vendor/qrcode.js';
+import { connect } from './net.js';
+import { play } from './sound.js';
+import { Player } from './youtube.js';
+
+export { html, useEffect, useRef, useState };
+
+export function go(path, replace) {
+  history[replace ? 'replaceState' : 'pushState'](null, '', path);
+  dispatchEvent(new Event('popstate'));
+  scrollTo(0, 0);
+}
+
+export const Link = ({ to, children, ...rest }) => html`
+  <a href=${to} ...${rest} onClick=${(e) => {
+    if (e.metaKey || e.ctrlKey || e.shiftKey) return;
+    e.preventDefault();
+    go(to);
+  }}>${children}</a>`;
+
+export const plural = (n, word) => `${n} ${word}${Math.abs(n) > 1 ? 's' : ''}`;
+
+export const Logo = () => html`<${Link} to="/" class="logo"><i aria-hidden="true"></i>Blindtest<//>`;
+
+/** Connexion à une partie : renvoie l'état reçu du serveur. */
+export function useRoom(code, params) {
+  const [state, setState] = useState(null);
+  const [online, setOnline] = useState(true);
+  const [error, setError] = useState('');
+  const [gone, setGone] = useState(0);
+  const room = useRef(null);
+  if (!room.current) {
+    room.current = connect(code, params, { onState: (s) => { setState(s); setError(''); }, onStatus: setOnline, onError: setError, onGone: setGone });
+  }
+  useEffect(() => () => room.current.close(), []);
+  return { state, online, error, gone, send: room.current.send, now: room.current.now };
+}
+
+/** Réagit une seule fois à chaque évènement de jeu (buzz, bonne ou mauvaise réponse). */
+export function useLast(last, react) {
+  const seen = useRef(undefined);
+  useEffect(() => {
+    if (seen.current !== undefined && last && last.id !== seen.current) react(last);
+    seen.current = last ? last.id : 0;
+  }, [last?.id]);
+}
+
+export const useGameSounds = (last) => useLast(last, ({ kind }) => play[kind]?.());
+
+export const Offline = ({ online }) => !online && html`<div class="offline" role="status">Connexion perdue, on se reconnecte…</div>`;
+
+export const Gone = ({ code }) => html`
+  <main class="page narrow center">
+    <h1>${code === 4003 ? 'Cette partie est animée ailleurs' : 'Partie introuvable'}</h1>
+    <p>${code === 4003 ? 'Ouvre cette page sur l’appareil qui a créé la partie.' : 'Le code est peut-être faux, ou la partie est terminée depuis plus d’un jour.'}</p>
+    <${Link} to="/" class="btn main">Retour à l’accueil<//>
+  </main>`;
+
+export function useYouTube(state, now, { volume = 80, onBroken } = {}) {
+  const player = useRef(null);
+  const latest = useRef({});
+  latest.current = { play: state?.play || null, volume, onBroken };
+  const [blocked, setBlocked] = useState(false);
+  const [offline, setOffline] = useState(false);
+  const [bad, setBad] = useState(null);
+  // Le lecteur vit exactement aussi longtemps que son emplacement dans la page.
+  const box = useRef((el) => {
+    player.current?.destroy();
+    player.current = el && new Player(el, {
+      now,
+      volume: latest.current.volume,
+      onBlocked: setBlocked,
+      onOffline: () => setOffline(true),
+      onBroken: (id) => { setBad(id); latest.current.onBroken?.(id); },
+    });
+    player.current?.sync(latest.current.play);
+  }).current;
+  useEffect(() => { player.current?.sync(latest.current.play); }, [state?.play?.videoId, state?.play?.pos, state?.play?.at, state?.idx]);
+  useEffect(() => { player.current?.setVolume(volume); }, [volume]);
+  return { box, player, blocked, offline, bad: bad && bad === state?.play?.videoId };
+}
+
+/** Lecteur caché derrière un disque. Si le navigateur bloque le son, le toucher traverse le disque jusqu'au lecteur. */
+export const Disc = ({ yt, spinning, show }) => html`
+  <div class=${`disc-box ${show ? 'show' : ''} ${yt.blocked ? 'blocked' : ''}`}>
+    <div class="yt" ref=${yt.box}></div>
+    <div class="veil" aria-hidden=${!yt.blocked}>
+      <div class=${`disc ${spinning ? 'spin' : ''}`}></div>
+      ${yt.blocked && html`<strong>Touche ici pour activer le son</strong>`}
+    </div>
+  </div>
+  ${yt.offline && html`<p class="alert">YouTube ne se charge pas sur cet appareil. Vérifie le réseau ou le bloqueur de pub.</p>`}`;
+
+export function Qr({ text }) {
+  const qr = qrcode(0, 'M');
+  qr.addData(text);
+  qr.make();
+  const n = qr.getModuleCount();
+  let d = '';
+  for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) if (qr.isDark(r, c)) d += `M${c} ${r}h1v1h-1z`;
+  return html`<svg class="qr" viewBox=${`-2 -2 ${n + 4} ${n + 4}`} role="img" aria-label="QR code pour rejoindre"><rect x="-2" y="-2" width=${n + 4} height=${n + 4} fill="#fff"/><path d=${d} fill="#1c1917"/></svg>`;
+}
+
+export const joinUrl = (code) => `${location.origin}/${code}`;
+
+export function Copy({ text, children, class: cls = 'btn' }) {
+  const [done, setDone] = useState(false);
+  return html`<button class=${cls} onClick=${async () => {
+    try { await navigator.clipboard.writeText(text); } catch { prompt('Copie ce texte :', text); return; }
+    setDone(true);
+    setTimeout(() => setDone(false), 1800);
+  }}>${done ? 'Copié !' : children}</button>`;
+}
+
+export const Invite = ({ code, big }) => html`
+  <section class=${`invite ${big ? 'big' : ''}`}>
+    <${Qr} text=${joinUrl(code)} />
+    <div>
+      <p>Scanne, ou va sur <b>${location.host}</b> avec le code</p>
+      <div class="code">${code}</div>
+      ${!big && html`<${Copy} text=${joinUrl(code)}>Copier le lien d’invitation<//>`}
+    </div>
+  </section>`;
+
+/** Classement : les équipes, puis les joueurs sans équipe. */
+export function ranking(state) {
+  const rows = state.teams.map((t) => {
+    const members = state.players.filter((p) => p.teamId === t.id);
+    return { key: `t:${t.id}`, teamId: t.id, name: t.name, color: t.color, score: t.score, members };
+  }).filter((t) => t.members.length || t.score);
+  for (const p of state.players) {
+    if (!p.teamId) rows.push({ key: `p:${p.id}`, playerId: p.id, name: p.name, color: null, score: p.score, members: [p] });
+  }
+  rows.sort((a, b) => b.score - a.score);
+  rows.forEach((r, i) => { r.rank = i && rows[i - 1].score === r.score ? rows[i - 1].rank : i + 1; });
+  return rows;
+}
+
+export function Podium({ state }) {
+  const rows = ranking(state);
+  const winners = rows.filter((r) => r.rank === 1 && r.score > 0);
+  return html`
+    <h1 class="winner">${winners.length ? html`${winners.map((w) => w.name).join(' et ')} ${winners.length > 1 || winners[0].teamId ? 'gagnent' : 'gagne'} !` : 'Partie terminée !'}</h1>
+    <${Scores} rows=${rows} state=${state} />`;
+}
+
+export function Scores({ rows, state, me }) {
+  const max = Math.max(1, ...rows.map((r) => r.score));
+  return html`<ol class="scores">
+    ${rows.map((r) => html`<li key=${r.key} class=${r.key === me ? 'me' : ''} style=${`--c:${r.color || '#e9dcc0'};--w:${Math.max(0, r.score) / max}`}>
+      <span class="rank">${r.rank}</span>
+      <span class="who"><b>${r.name}</b>${r.teamId && html`<small>${r.members.map((p) => p.name).join(', ')}</small>`}</span>
+      ${state?.blocked === r.key && html`<span class="tag">bloqué</span>`}
+      ${state?.answered?.[r.key]?.title && html`<span class="tag ok">titre</span>`}
+      ${state?.answered?.[r.key]?.artist && html`<span class="tag ok">artiste</span>`}
+      <strong>${r.score}</strong>
+    </li>`)}
+  </ol>`;
+}
+
+/** Compte à rebours fluide jusqu'à une heure serveur. */
+export function useNow(now, active) {
+  const [, set] = useState(0);
+  useEffect(() => {
+    if (!active) return undefined;
+    const t = setInterval(() => set((n) => n + 1), 200);
+    return () => clearInterval(t);
+  }, [active]);
+  return now();
+}
+
+export function Timer({ state, now }) {
+  const t = useNow(now, state.phase === 'playing' && !state.paused);
+  if (state.phase !== 'playing') return null;
+  if (state.paused) return html`<div class="timer"><b>Pause</b></div>`;
+  const wait = Math.ceil((state.startsAt - t) / 1000);
+  if (wait > 0 && state.endsAt - state.startsAt === state.duration * 1000) return html`<div class="countdown" key=${wait}>${wait}</div>`;
+  const left = Math.max(0, state.endsAt - t);
+  return html`<div class="timer" style=${`--p:${Math.min(1, left / (state.duration * 1000))}`}><b>${Math.ceil(left / 1000)}</b></div>`;
+}
+
+export const Answer = ({ track }) => track && html`
+  <div class="answer">
+    <img src=${`https://i.ytimg.com/vi/${track.videoId}/mqdefault.jpg`} alt="" onError=${(e) => e.target.remove()} />
+    <div><h2>${track.title || 'Titre non renseigné'}</h2><p>${track.artist}</p></div>
+  </div>`;
+
+/** Boutons du créateur quand il n'y a pas d'animateur. */
+export function AutoControls({ state, send }) {
+  const { phase } = state;
+  if (phase === 'lobby') {
+    return html`<div class="controls">
+      ${state.teams.length > 0 && html`<button class="btn" onClick=${() => send({ t: 'draw' })}>Tirer les équipes au sort</button>`}
+      <button class="btn main" disabled=${!state.players.length} onClick=${() => send({ t: 'start' })}>${state.players.length ? 'Lancer la partie' : 'En attente de joueurs…'}</button>
+    </div>`;
+  }
+  if (phase === 'finished') {
+    return html`<div class="controls"><button class="btn" onClick=${() => send({ t: 'lobby' })}>Changer les équipes</button><button class="btn main" onClick=${() => send({ t: 'start' })}>Rejouer</button></div>`;
+  }
+  return html`<div class="controls">
+    ${phase === 'playing' && (state.paused
+      ? html`<button class="btn main" onClick=${() => send({ t: 'play' })}>Reprendre</button>`
+      : html`<button class="btn" onClick=${() => send({ t: 'pause' })}>Pause</button>`)}
+    <button class="btn" onClick=${() => send({ t: phase === 'playing' ? 'reveal' : 'next' })}>${phase === 'playing' ? 'Voir la réponse' : 'Morceau suivant'}</button>
+    <button class="btn quiet" onClick=${() => confirm('Terminer la partie maintenant ?') && send({ t: 'finish' })}>Terminer</button>
+  </div>`;
+}

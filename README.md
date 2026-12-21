@@ -1,135 +1,49 @@
-# BlindTest
+# Blindtest
 
-Application de blindtest en temps réel pour soirées entre amis. Hébergeable gratuitement sur Render.
+Le blindtest entre amis : un code à 4 lettres, des équipes, un buzzer, et des musiques YouTube dont les joueurs ne voient jamais le titre.
 
-## Fonctionnalités
+## Jouer
 
-### Côté animateur
-- Créer une partie et obtenir un **code à 6 caractères** à communiquer aux joueurs
-- Voir les joueurs rejoindre en temps réel
-- Créer des **équipes** colorées et y assigner les joueurs
-- **Lecteur YouTube intégré** : charger une vidéo ou une playlist par URL
-- **Synchronisation automatique** du lecteur vers tous les joueurs (play, pause, piste suivante/précédente)
-- **Pause automatique** dès qu'un joueur buzze
-- Valider ou invalider une réponse (attribution automatique du point)
-- Modifier les scores manuellement (+1, −1, +5, −5)
-- Gérer les manches
-- Classement en temps réel
+1. **Prépare une liste** dans « Mes listes de musiques » : colle des liens YouTube ou une playlist. Le titre et l'artiste se remplissent tout seuls. Vérifie-les, et choisis où démarre chaque extrait.
+2. **Crée une partie** et choisis :
+   - *Un animateur* : les joueurs buzzent, répondent à voix haute, et l'animateur donne les points.
+   - *Personne* : chacun écrit sa réponse, l'appli corrige (fautes de frappe tolérées) et enchaîne les morceaux.
+   - Le son sort de l'appareil principal, ou de chaque téléphone si vous jouez à distance.
+3. **Les amis rejoignent** avec le QR code ou le code de la partie, et choisissent leur équipe.
 
-### Côté joueur
-- Rejoindre avec le code de la partie + choisir un pseudo
-- **Buzzer XXL** (toute la largeur, feedback haptique sur mobile)
-- Dès que quelqu'un buzze : buzzer bloqué pour tout le monde, affichage de "X a buzzé !"
-- Lecteur YouTube synchronisé (optionnel, affiché/masqué à la demande)
-- Mini-classement en bas d'écran
+L'animateur peut ouvrir « l'écran télé » pour afficher les scores en grand.
 
-## Stack technique
+Bon à savoir :
 
-| Composant | Technologie |
-|-----------|-------------|
-| Serveur   | Node.js + Express |
-| Temps réel | Socket.io |
-| Frontend  | HTML/CSS/JS vanilla |
-| Lecteur   | YouTube IFrame API |
-| Hébergement | Render (free tier) |
+- Une mauvaise réponse bloque l'équipe jusqu'à ce qu'une autre se trompe, ou jusqu'au morceau suivant.
+- Les listes sont rangées sous un **code de groupe**. Quiconque connaît ce code peut les voir et les modifier.
+- Une partie survit aux coupures et aux rechargements de page. Elle est effacée après 24 h sans activité.
+- Raccourcis de l'animateur : espace pour lecture ou pause, flèche droite pour le morceau suivant.
 
-Pas de base de données — tout est stocké en mémoire. Les parties disparaissent si le serveur redémarre (acceptable pour un usage entre amis).
+## Mettre en ligne (gratuit)
 
-## Installation locale
+L'appli tourne sur l'offre gratuite de Cloudflare Workers :
+
+1. Crée un compte sur [dash.cloudflare.com](https://dash.cloudflare.com/sign-up).
+2. Dans **Workers & Pages**, crée une application en important ce dépôt GitHub.
+3. Garde le nom `blindtest` et la commande de déploiement `npx wrangler deploy`, puis déploie.
+
+Ensuite, chaque changement sur `master` est mis en ligne automatiquement.
+
+## Développer
 
 ```bash
-git clone <repo>
-cd blindtest
 npm install
-npm start
-# Ouvrir http://localhost:3000
+npm run dev        # http://localhost:8787
+npm test           # règles du jeu et correction des réponses
+npm run test:e2e   # parties complètes dans des navigateurs (Playwright requis, avec « npm run dev » lancé)
 ```
 
-Pour le développement avec rechargement automatique :
+| Fichier | Rôle |
+|---|---|
+| `src/game.js` | Règles du jeu, sans réseau ni stockage |
+| `src/worker.js` | API, parties en temps réel et listes (Durable Objects) |
+| `public/js/` | Écrans joueur, animateur, télé et listes (Preact, sans étape de build) |
+| `public/js/youtube.js` | Lecteur YouTube calé sur l'horloge du serveur |
 
-```bash
-npm run dev
-```
-
-## Déploiement sur Render
-
-1. Créer un dépôt Git et y pousser le projet
-2. Sur [render.com](https://render.com) : **New → Web Service**
-3. Connecter le dépôt
-4. Render détecte automatiquement le `render.yaml` et configure le service
-
-> **Note Render gratuit** : le serveur se met en veille après 15 min d'inactivité. La première connexion peut prendre ~30 secondes le temps du "cold start".
-
-## Utilisation
-
-### Lancer une partie
-
-1. L'animateur ouvre `/host.html` (ou clique "Animateur" sur l'accueil)
-2. Cliquer **Créer la partie** → un code à 6 lettres s'affiche
-3. Communiquer le code aux joueurs (vocal, SMS, etc.)
-
-### Rejoindre
-
-1. Les joueurs ouvrent l'URL de l'app (ou `/player.html`)
-2. Entrer le code + choisir un pseudo
-3. Attendre que l'animateur démarre
-
-### Déroulement d'une manche
-
-1. L'animateur charge une URL YouTube (vidéo ou playlist) et appuie **Play** → la musique démarre pour tout le monde
-2. Les joueurs appuient sur le **buzzer** dès qu'ils reconnaissent le morceau
-3. Le premier à buzzer **pause automatiquement la musique** chez tout le monde
-4. L'animateur valide (✅ +1 pt) ou invalide (❌) la réponse
-5. Cliquer **Débloquer** pour remettre les buzzers actifs et reprendre la musique
-
-### Équipes (optionnel)
-
-1. Dans la colonne droite, cliquer **+ Équipe**, donner un nom et une couleur
-2. Assigner les joueurs aux équipes via le menu déroulant
-3. Les scores d'équipe sont gérables indépendamment (+/− dans la liste des équipes)
-
-## Structure du projet
-
-```
-blindtest/
-├── server.js              # Serveur Express + logique Socket.io
-├── package.json
-├── render.yaml            # Configuration déploiement Render
-└── public/
-    ├── index.html         # Page d'accueil
-    ├── host.html          # Interface animateur
-    ├── player.html        # Interface joueur
-    ├── css/
-    │   └── styles.css
-    └── js/
-        ├── host.js        # Logique animateur
-        └── player.js      # Logique joueur
-```
-
-## Événements Socket.io
-
-| Événement | Émetteur | Description |
-|-----------|----------|-------------|
-| `create-room` | Animateur | Crée une room, retourne le code |
-| `join-room` | Joueur | Rejoint une room avec code + pseudo |
-| `set-status` | Animateur | Change le statut (`lobby`, `playing`, `paused`, `finished`) |
-| `buzz` | Joueur | Déclenche un buzz (bloque tous les autres) |
-| `reset-buzz` | Animateur | Débloque les buzzers |
-| `update-score` | Animateur | Modifie le score d'un joueur |
-| `update-team-score` | Animateur | Modifie le score d'une équipe |
-| `create-team` | Animateur | Crée une équipe |
-| `assign-team` | Animateur | Assigne un joueur à une équipe |
-| `kick-player` | Animateur | Exclut un joueur |
-| `youtube-sync` | Animateur / Serveur | Synchronise le lecteur YouTube (play/pause/seek/load) |
-| `update-round` | Animateur | Change le numéro de manche |
-
-## Notes sur la synchronisation YouTube
-
-Le lecteur YouTube est synchronisé via Socket.io :
-- L'animateur contrôle la lecture depuis son interface
-- Chaque action (play, pause, vidéo suivante) est diffusée à tous les joueurs
-- **La musique se met en pause automatiquement** dès qu'un buzz est détecté
-
-Les joueurs peuvent afficher ou masquer le lecteur avec le bouton "Afficher le lecteur". Par défaut, leur lecteur est muet (le son vient de l'animateur partagé via vocal Discord/Zoom/etc.).
-
-Si YouTube bloque la lecture automatique dans certains navigateurs, l'animateur peut simplement partager son son via l'outil vocal de la soirée.
+Limite connue : quand le son sort des téléphones, l'identifiant de la vidéo y est forcément envoyé. Un joueur qui fouille dans les outils du navigateur peut donc le retrouver.

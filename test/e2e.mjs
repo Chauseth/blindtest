@@ -1,0 +1,214 @@
+// Parties complètes dans de vrais navigateurs, avec un faux lecteur YouTube.
+// Lancer d'abord « npm run dev », puis « npm run test:e2e » (Playwright doit être installé).
+import { createRequire } from 'node:module';
+import { mkdirSync } from 'node:fs';
+import assert from 'node:assert/strict';
+
+const { chromium } = createRequire(import.meta.url)('playwright');
+const BASE = process.env.BASE || 'http://localhost:8787';
+const SHOTS = process.env.SHOTS;
+if (SHOTS) mkdirSync(SHOTS, { recursive: true });
+
+const FAKE_YT = `window.YT = { Player: class {
+  constructor(el, o) {
+    this.o = o; this.state = -1; this.pos = 0; this.t = 0; this.blocked = !!window.BLOCK; window.yt = this;
+    this.f = document.createElement('iframe'); this.f.title = 'YouTube'; this.f.srcdoc = '<body style="background:#345">';
+    el.replaceWith(this.f);
+    setTimeout(() => o.events.onReady?.({}), 50);
+  }
+  set(s) { this.pos = this.getCurrentTime(); this.t = Date.now(); this.state = s; setTimeout(() => this.o.events.onStateChange?.({ data: s }), 10); }
+  getCurrentTime() { return this.state === 1 ? this.pos + (Date.now() - this.t) / 1000 : this.pos; }
+  getDuration() { return 200; } getPlayerState() { return this.state; } setVolume(v) { this.vol = v; }
+  load(o) { this.state = 5; this.id = o.videoId; this.pos = o.startSeconds || 0; this.f.title = 'TITRE SECRET ' + o.videoId; }
+  loadVideoById(o) { this.load(o); this.playVideo(); } cueVideoById(o) { this.load(o); }
+  playVideo() { if (this.blocked) return this.o.events.onAutoplayBlocked?.({}); if (this.state !== 1) this.set(1); }
+  pauseVideo() { if (this.state === 1) this.set(2); } stopVideo() { this.state = -1; }
+  seekTo(s) { this.pos = s; this.t = Date.now(); }
+  getPlaylist() { return ['ccccccccccc', 'ddddddddddd']; } destroy() { this.f.remove(); }
+} }; setTimeout(() => window.onYouTubeIframeAPIReady?.(), 20);`;
+const VIDEOS = {
+  aaaaaaaaaaa: { playable: true, artist: 'Queen', title: 'Bohemian Rhapsody' },
+  bbbbbbbbbbb: { playable: true, artist: 'Stromae', title: 'Formidable' },
+  ccccccccccc: { playable: true, artist: 'Daft Punk', title: 'Get Lucky' },
+  ddddddddddd: { playable: false },
+};
+
+const browser = await chromium.launch();
+const errors = [];
+async function device(name, options = {}, init) {
+  const context = await browser.newContext({ viewport: { width: 1360, height: 850 }, deviceScaleFactor: SHOTS ? 2 : 1, ...options });
+  await context.route('https://www.youtube.com/iframe_api', (r) => r.fulfill({ contentType: 'text/javascript', body: FAKE_YT }));
+  await context.route('https://i.ytimg.com/**', (r) => r.abort());
+  await context.route('**/api/video/*', (r) => r.fulfill({ json: VIDEOS[r.request().url().split('/').pop()] }));
+  if (init) await context.addInitScript(init);
+  const page = await context.newPage();
+  page.setDefaultTimeout(12000);
+  page.on('pageerror', (e) => errors.push(`${name}: ${e.message}`));
+  page.on('dialog', (d) => d.accept());
+  page.shot = async (file) => { if (SHOTS) await page.screenshot({ path: `${SHOTS}/${file}.png`, fullPage: true }); };
+  page.button = (label) => page.getByRole('button', { name: label });
+  return page;
+}
+const phone = (name, init) => device(name, { viewport: { width: 390, height: 780 }, hasTouch: true, isMobile: true }, init);
+const waitText = (page, text) => page.getByText(text).first().waitFor();
+const yt = (page) => page.evaluate(() => window.yt && { state: yt.state, id: yt.id, pos: yt.getCurrentTime() });
+
+async function makeList(page, shot) {
+  await page.goto(`${BASE}/listes`);
+  await page.button('Nouvelle liste').click();
+  await page.getByLabel('Nom de la liste').fill('Soirée de Noël');
+  await page.getByLabel('Ajouter des musiques').fill('https://youtu.be/aaaaaaaaaaa?t=30 https://www.youtube.com/watch?v=bbbbbbbbbbb https://www.youtube.com/playlist?list=PLabcdefghijkl');
+  await page.button('Ajouter').click();
+  await waitText(page, '1 morceau non ajouté');
+  assert.equal(await page.locator('.tracks > li').count(), 3);
+  assert.equal(await page.getByLabel('Artiste').first().inputValue(), 'Queen');
+  await page.button('Écouter').nth(1).click();
+  await page.button('L’extrait commence ici').waitFor();
+  await waitText(page, 'Enregistré');
+  if (shot) await page.shot(shot);
+}
+
+async function enter(page, code, name, team) {
+  await page.goto(`${BASE}/`);
+  await page.getByLabel('Code de la partie').fill(code.toLowerCase());
+  await page.button('Rejoindre').click();
+  await page.getByLabel('Ton pseudo').fill(name);
+  await page.button(/Entrer/).click();
+  if (team) await page.button(team).click();
+}
+
+async function hosted() {
+  const host = await device('animateur');
+  await host.goto(BASE);
+  await host.shot('accueil');
+  await makeList(host, 'liste');
+  await host.goto(`${BASE}/creer`);
+  await host.getByText('De chaque téléphone').click();
+  await host.getByLabel('Liste de musiques').selectOption({ index: 1 });
+  await host.getByText('Mélanger les morceaux').click();
+  await host.shot('creer');
+  await host.button('Créer la partie').click();
+  await host.waitForURL('**/animer/*');
+  const code = host.url().split('/').pop();
+  const [ana, bob, cleo, tv] = await Promise.all([phone('ana'), phone('bob'), phone('cleo'), device('tele', { viewport: { width: 1600, height: 900 } })]);
+  await tv.goto(`${BASE}/ecran/${code}`);
+  await enter(ana, code, 'Ana', 'Les Rouges');
+  await Promise.all([enter(bob, code, 'Bob', 'Les Rouges'), enter(cleo, code, 'Cléo', 'Les Bleus')]);
+  await waitText(host, 'Cléo');
+  await Promise.all([host.shot('animateur-salle'), ana.shot('joueur-equipe'), tv.shot('tele-salle')]);
+
+  await host.button('Commencer la partie').click();
+  await ana.button('Buzz').waitFor();
+  assert.ok(await ana.button('Buzz').isDisabled(), 'buzzer fermé avant la musique');
+  await host.button('Lecture').click();
+  await host.waitForTimeout(2500);
+  const [h, a, c] = await Promise.all([host, ana, cleo].map(yt));
+  assert.equal(a.state, 1); assert.equal(a.id, 'aaaaaaaaaaa');
+  assert.ok(a.pos > 31.5 && Math.abs(a.pos - c.pos) < 0.6 && Math.abs(a.pos - h.pos) < 0.6, `sons calés ${a.pos} ${c.pos} ${h.pos}`);
+  const html = await ana.content();
+  assert.doesNotMatch(html, /TITRE SECRET|Bohemian|Queen/, 'aucun titre chez le joueur');
+  await Promise.all([ana.shot('joueur-buzzer'), host.shot('animateur-jeu'), tv.shot('tele-jeu')]);
+
+  await Promise.all([ana, cleo].map((p) => p.button('Buzz').dispatchEvent('pointerdown')));
+  await host.button('Faux').waitFor();
+  await Promise.all([host, ana, cleo].map((p) => p.waitForFunction(() => window.yt.state === 2))); // musique coupée au buzz
+  const winner = (await host.locator('.judge h2').textContent()).startsWith('Ana') ? ana : cleo;
+  await Promise.all([winner.shot('joueur-a-toi'), host.shot('animateur-juge'), tv.shot('tele-buzz')]);
+  await host.button('Faux').click();
+  await waitText(winner, 'Raté !');
+  if (winner === ana) assert.ok(await bob.button('Buzz').isDisabled(), 'coéquipier bloqué');
+  await winner.shot('joueur-bloque');
+  const other = winner === ana ? cleo : bob;
+  await other.button('Buzz').tap();
+  await host.button(/^Titre/).click();
+  await waitText(other, 'Titre trouvé, il reste l’artiste');
+  // Téléphone rechargé en pleine partie : même joueur, musique au bon endroit.
+  await other.reload();
+  await other.button('Buzz').tap();
+  await host.button(/^Artiste/).click();
+  await waitText(other, 'Bohemian Rhapsody');
+  await waitText(tv, 'Bohemian Rhapsody');
+  await Promise.all([other.shot('joueur-reponse'), tv.shot('tele-reponse')]);
+  await host.button('Ajouter 1 point à Les Rouges').click();
+  await host.button('Morceau suivant').click();
+  await host.button('Lecture').click();
+  await ana.waitForFunction(() => window.yt?.id === 'bbbbbbbbbbb');
+  await host.button('Terminer').click();
+  await ana.getByText(/gagnent/).waitFor();
+  await Promise.all([ana.shot('joueur-fin'), tv.shot('tele-fin'), host.shot('animateur-fin')]);
+  await host.setViewportSize({ width: 390, height: 780 });
+  await host.button('Rejouer').click();
+  await host.button('Lecture').waitFor();
+  await host.shot('animateur-telephone');
+  const wide = await host.evaluate(() => document.documentElement.scrollWidth);
+  assert.ok(wide <= 390, `débordement animateur ${wide}`);
+}
+
+async function auto() {
+  const screen = await device('ecran');
+  await makeList(screen);
+  await screen.button('Jouer cette liste').click();
+  await screen.getByText('Personne', { exact: true }).click();
+  await screen.button('Moins, Équipes').click();
+  await screen.button('Moins, Équipes').click();
+  for (let i = 0; i < 4; i++) await screen.button('Moins, Durée de l’extrait').click();
+  await screen.button('Créer la partie').click();
+  await screen.waitForURL('**/ecran/*');
+  const code = screen.url().split('/').pop();
+  const [ana, bob] = await Promise.all([phone('ana2'), phone('bob2')]);
+  await Promise.all([enter(ana, code, 'Ana'), enter(bob, code, 'Bob')]);
+  await waitText(screen, 'Bob');
+  await screen.button('Lancer la partie').click();
+  await ana.locator('.countdown').first().waitFor();
+  await ana.locator('.timer').waitFor();
+  await screen.waitForFunction(() => window.yt?.state === 1);
+  assert.equal(await ana.evaluate(() => !!window.yt), false, 'pas de lecteur sur les téléphones');
+  assert.doesNotMatch(await screen.content(), /TITRE SECRET|Bohemian|Formidable|Lucky/);
+  const { title, artist } = VIDEOS[(await yt(screen)).id];
+  const answer = async (page, text) => { await page.getByLabel('Ta réponse').fill(text); await page.button('Envoyer').click(); };
+  await answer(bob, 'nimporte quoi');
+  await waitText(bob, ': non');
+  await answer(ana, title.toLowerCase());
+  await waitText(ana, 'Bien joué');
+  await Promise.all([ana.shot('auto-joueur'), screen.shot('auto-tele')]);
+  await answer(ana, artist);
+  await waitText(ana, 'Et en premier');
+  await waitText(screen, title);
+  await screen.shot('auto-reponse');
+  await waitText(screen, 'Morceau 2 sur 3');
+  await screen.locator('.timer').waitFor();
+  await screen.button('Pause').click();
+  await waitText(ana, 'Pause');
+  await screen.button('Reprendre').click();
+  await screen.button('Terminer').click();
+  await waitText(ana, 'Ana gagne');
+  await screen.button('Rejouer').click();
+  await screen.waitForFunction(() => window.yt?.state === 1, null, { timeout: 9000 });
+}
+
+async function blocked() {
+  const owner = await phone('createur', () => { window.BLOCK = true; });
+  await makeList(owner);
+  const wide = await owner.evaluate(() => document.documentElement.scrollWidth);
+  assert.ok(wide <= 390, `débordement liste ${wide}`);
+  await owner.shot('liste-telephone');
+  await owner.button('Jouer cette liste').click();
+  await owner.getByText('Personne', { exact: true }).click();
+  await owner.getByText('De chaque téléphone').click();
+  await owner.button('Créer la partie').click();
+  await owner.getByLabel('Ton pseudo').fill('Dan');
+  await owner.button(/Entrer/).click();
+  await owner.button('Lancer la partie').click();
+  await waitText(owner, 'Touche ici pour activer le son');
+  await owner.shot('son-bloque');
+  const hit = await owner.evaluate(() => { const r = document.querySelector('.veil').getBoundingClientRect(); return document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2).tagName; });
+  assert.equal(hit, 'IFRAME', 'le toucher atteint le lecteur');
+  await owner.evaluate(() => { yt.blocked = false; yt.playVideo(); });
+  await owner.getByText('Touche ici pour activer le son').waitFor({ state: 'detached' });
+}
+
+const results = await Promise.allSettled([hosted(), auto(), blocked()]);
+await browser.close();
+['animée', 'sans animateur', 'son bloqué'].forEach((n, i) => console.log(results[i].status === 'fulfilled' ? `ok  partie ${n}` : `KO  partie ${n}\n${results[i].reason.stack}`));
+if (errors.length) console.log('Erreurs de page :', errors);
+process.exit(errors.length || results.some((r) => r.status === 'rejected') ? 1 : 0);
