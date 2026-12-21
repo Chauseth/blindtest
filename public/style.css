@@ -62,6 +62,7 @@ input[type=checkbox], input[type=radio] { accent-color: var(--ink); width: 1.25r
   min-height: 48px;
   padding: .55rem 1.1rem;
   background: var(--card);
+  color: var(--ink);
   border: 2px solid var(--ink);
   border-radius: 10px;
   font-weight: 700;
@@ -275,6 +276,10 @@ input.edit.title { font-size: 1.5rem; font-weight: 800; font-stretch: 85%; }
 .tv .disc-box { width: 100%; max-width: 640px; }
 .tv .disc-box .disc { width: auto; height: 76%; }
 .tv .veil { background: var(--ink); }
+.tv .btn.main { background: var(--sun); color: var(--ink); }
+.tv .btn.quiet { color: #fff; }
+.tv .btn.quiet:hover { background: #3a342e; }
+.tv :focus-visible { outline-color: #fff; }
 .tv .scores strong { font-size: 1.6em; }
 .tv .scores .who b { font-size: 1.15em; }
 .tv .answer h2 { font-size: 1.7em; }
