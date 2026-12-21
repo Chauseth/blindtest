@@ -274,7 +274,8 @@ input.edit.title { font-size: 1.5rem; font-weight: 800; font-stretch: 85%; }
 .tv .qr { width: clamp(170px, 18vw, 300px); }
 .tv .disc { width: clamp(150px, 20vw, 340px); }
 .tv .disc-box { width: 100%; max-width: 640px; }
-.tv .disc-box .disc { width: auto; height: 76%; }
+.tv .disc-box .disc { width: min(48%, 280px); }
+.tv .disc { box-shadow: 0 0 0 3px #5a5147; }
 .tv .veil { background: var(--ink); }
 .tv .btn.main { background: var(--sun); color: var(--ink); }
 .tv .btn.quiet { color: #fff; }
