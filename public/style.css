@@ -282,6 +282,7 @@ input.edit.title { font-size: 1.5rem; font-weight: 800; font-stretch: 85%; }
 .tv > main.phase-finished { grid-template-columns: minmax(0, 900px); justify-content: center; }
 .show { display: grid; gap: 1.5rem; justify-items: center; min-width: 0; }
 .tv .invite { color: var(--ink); padding: 2rem; }
+.show > .slot > p, .show > p { text-align: center; }
 .tv .qr { width: clamp(170px, 18vw, 300px); }
 .tv .disc { width: clamp(150px, 20vw, 340px); }
 .tv .disc-box { width: 100%; max-width: 640px; }

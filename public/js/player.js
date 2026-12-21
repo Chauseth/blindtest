@@ -37,8 +37,9 @@ export function PlayerPage({ code }) {
       </div>
       <div class="slot">
         ${phones && html`<label class="volume">Volume <input type="range" min="0" max="100" value=${volume} onInput=${(e) => setVolume(+e.target.value)} /></label>`}
+        ${state.mode === 'auto' && !phones && ['lobby', 'playing'].includes(state.phase) && html`<p class="wait">La musique sort de l’écran de la partie, pas de ton téléphone.</p>`}
         ${state.phase === 'reveal' && html`<${Scores} rows=${ranking(state)} state=${state} me=${me.unit} />`}
-        ${state.owner && state.mode === 'auto' && html`<${AutoControls} state=${state} send=${send} />`}
+        ${state.mode === 'auto' && html`<${AutoControls} state=${state} send=${send} />`}
       </div>
     </main>
   </div>`;
@@ -65,7 +66,7 @@ function Lobby({ state, send, code }) {
         <b>${t.name}</b><small>${state.players.filter((p) => p.teamId === t.id).map((p) => p.name).join(', ') || 'Personne pour l’instant'}</small></button>`)}</div>`
       : html`<h2 class="lead">Tu es dans la partie !</h2><p class="with">${state.players.map((p) => p.name).join(', ')}</p>`}
     ${state.owner && state.mode === 'auto' ? html`<div class="controls"><${Copy} text=${joinUrl(code)}>Inviter avec le code ${code}<//><${Link} to=${`/ecran/${code}`} class="btn">Afficher sur une télé<//></div>`
-      : html`<p class="wait">La partie va bientôt commencer. Garde cette page ouverte.</p>`}`;
+      : html`<p class="wait">${state.mode === 'auto' ? 'Quand tout le monde est là, n’importe qui peut lancer.' : 'La partie va bientôt commencer. Garde cette page ouverte.'}</p>`}`;
 }
 
 function Buzzer({ state, send }) {
