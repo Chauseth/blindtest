@@ -82,7 +82,7 @@ test('sans animateur : correction, bonus, enchaînement et fin', () => {
   act(b, { t: 'answer', idx: 0, text: 'bohemian rhapsody' }, t);
   assert.equal(g.teams[t1].score, 3, 'une équipe ne marque pas deux fois');
   act(c, { t: 'answer', idx: 0, text: 'Queen - Bohemian Rhapsody' }, t);
-  assert.equal(g.teams[t2].score, 2);
+  assert.equal(g.teams[t2].score, 3, 'titre + artiste + les deux d’un coup');
   assert.equal(g.phase, 'reveal', 'tout le monde a trouvé');
   tick(g, g.endsAt);
   assert.equal(g.idx, 1);
@@ -105,6 +105,28 @@ test('mélange de plusieurs listes : parts égales, sans doublon, sans redite', 
   const second = draw(lists, 15, played);
   assert.ok(second.every((t) => !played.includes(t.videoId)));
   assert.equal(draw([list('a', 4)], 6, ['a0', 'a1']).length, 4, 'les anciens complètent quand il n’y a plus rien');
+});
+
+test('tout d’un coup et en premier : 4 points', () => {
+  const { g, a, t1, own, act } = setup({ mode: 'auto' });
+  own({ t: 'start' }, 0);
+  act(a, { t: 'answer', idx: 0, text: 'queen bohemian rhapsody' }, COUNTDOWN + 1000);
+  assert.equal(g.teams[t1].score, 4);
+  assert.deepEqual([a.reply.points, a.reply.combo, a.reply.first], [4, true, true]);
+});
+
+test('seul le premier marque', () => {
+  const { g, a, c, t1, t2, own, act } = setup({ mode: 'auto', race: true });
+  own({ t: 'start' }, 0);
+  const t = COUNTDOWN + 1000;
+  act(a, { t: 'answer', idx: 0, text: 'bohemian rhapsody' }, t);
+  act(c, { t: 'answer', idx: 0, text: 'bohemian rhapsody' }, t + 1);
+  assert.deepEqual([g.teams[t1].score, g.teams[t2].score], [1, 0]);
+  assert.deepEqual(c.reply.late, ['title']);
+  assert.equal(g.phase, 'playing');
+  act(c, { t: 'answer', idx: 0, text: 'queen' }, t + 2);
+  assert.deepEqual([g.teams[t1].score, g.teams[t2].score], [1, 1], 'pas de bonus');
+  assert.equal(g.phase, 'reveal', 'tout est trouvé, on passe à la suite');
 });
 
 test('sans animateur, chaque joueur lance et met en pause, mais ne donne pas de points', () => {

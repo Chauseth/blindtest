@@ -8,7 +8,7 @@ Le blindtest entre amis : un code à 4 lettres, des équipes, un buzzer, et des 
    Pour jouer sans animateur, envoie le lien d'invitation de cette page à tes amis : chacun prépare sa liste. En créant la partie, coche-les toutes : l'appli pioche autant dans chacune.
 2. **Crée une partie** et choisis :
    - *Un animateur* : les joueurs buzzent, répondent à voix haute, et l'animateur donne les points.
-   - *Personne* : chacun écrit sa réponse, l'appli corrige (fautes de frappe tolérées) et enchaîne les morceaux.
+   - *Personne* : chacun écrit sa réponse, l'appli corrige (fautes de frappe tolérées) et enchaîne les morceaux. Au choix, tous ceux qui trouvent marquent, ou seulement le premier. Bonus : 1 point si titre et artiste sont donnés dans la même réponse, 1 point au premier qui a tout trouvé.
    - Le son sort de l'appareil principal, ou de chaque téléphone si vous jouez à distance.
 3. **Les amis rejoignent** avec le QR code ou le code de la partie, et choisissent leur équipe.
 
