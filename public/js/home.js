@@ -60,6 +60,7 @@ export function Create() {
   const [teams, setTeams] = useState(2);
   const [title, setTitle] = useState(1);
   const [artist, setArtist] = useState(1);
+  const [race, setRace] = useState(false);
   const [duration, setDuration] = useState(30);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -79,7 +80,7 @@ export function Create() {
     try {
       const { code, ownerToken: token } = await api('rooms', {
         method: 'POST',
-        body: { mode, sound, group, listIds: chosen.map((l) => l.id), random: mix, count, teams, duration, points: { title, artist } },
+        body: { mode, sound, group, listIds: chosen.map((l) => l.id), random: mix, count, race, teams, duration, points: { title, artist } },
       });
       setOwnerToken(code, token);
       go(auto ? (sound === 'phones' ? `/${code}` : `/ecran/${code}`) : `/animer/${code}`, true);
@@ -121,8 +122,15 @@ export function Create() {
         <${Stepper} label="Points pour le titre" value=${title} set=${setTitle} />
         <${Stepper} label="Points pour l’artiste" value=${artist} set=${setArtist} />
         ${auto && html`<${Stepper} label="Durée de l’extrait" value=${duration} set=${setDuration} min=${10} max=${120} step=${5} unit=" s" />
-          <p class="hint">Le premier à tout trouver gagne 1 point de plus.</p>`}
+        `}
       </fieldset>
+      ${auto && html`<fieldset><legend>Qui marque les points ?</legend>
+        <div class="choices">
+          <${Choice} name="race" value=${false} current=${race} set=${setRace} title="Tous ceux qui trouvent" text="Chacun a sa chance jusqu’à la fin de l’extrait. Bonus de rapidité : 1 point pour le premier qui a tout trouvé." />
+          <${Choice} name="race" value=${true} current=${race} set=${setRace} title="Seulement le premier" text="Le titre et l’artiste ne rapportent qu’au plus rapide. Dès que les deux sont trouvés, on passe à la suite." />
+        </div>
+        <p class="hint">Titre et artiste dans la même réponse : 1 point de plus.</p>
+      </fieldset>`}
       <p class="error" role="alert">${error}</p>
       <button class="btn main wide" disabled=${busy || lists === null}>${busy ? 'Création…' : 'Créer la partie'}</button>
     </form>

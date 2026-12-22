@@ -55,7 +55,7 @@ export function draw(lists, count, played = []) {
   return shuffle(out);
 }
 
-export function createGame({ code, ownerToken, mode, sound, tracks, teams, points, duration }) {
+export function createGame({ code, ownerToken, mode, sound, tracks, teams, points, duration, race }) {
   const state = {
     code,
     ownerToken,
@@ -63,6 +63,7 @@ export function createGame({ code, ownerToken, mode, sound, tracks, teams, point
     sound: sound === 'phones' ? 'phones' : 'main',
     points: { title: int(points?.title, 0, 100, 1), artist: int(points?.artist, 0, 100, 1) },
     duration: int(duration, 10, 120, 30),
+    race: !!race,
     phase: 'lobby',
     tracks: cleanTracks(tracks),
     started: false,
@@ -202,23 +203,31 @@ export function playerAction(state, player, msg, now, online = []) {
       const got = (state.answers[mine] ||= {});
       let close = false;
       const gained = [];
+      const late = [];
       for (const kind of ['title', 'artist']) {
         if (got[kind] || !track[kind]) continue;
         const result = matchAnswer(text, track[kind], kind);
         if (result === 'exact') {
+          // « Seul le premier marque » : une réponse déjà trouvée ne rapporte plus rien.
+          if (state.race && state.found[kind]) { late.push(kind); continue; }
+          if (state.race) state.found[kind] = player.name;
           got[kind] = player.name;
           give(state, player, state.points[kind]);
           gained.push(kind);
         } else if (result === 'close') close = true;
       }
-      const complete = (u) => ['title', 'artist'].every((k) => !track[k] || state.answers[u]?.[k]);
-      let bonus = false;
-      if (gained.length && complete(mine) && !state.found.first) {
+      const complete = (u) => ['title', 'artist'].every((k) => !track[k] || (state.race ? state.found : state.answers[u])?.[k]);
+      // Bonus : titre et artiste dans la même réponse, puis rapidité pour le premier qui a tout.
+      const combo = gained.length === 2;
+      if (combo) give(state, player, 1);
+      let first = false;
+      if (!state.race && gained.length && complete(mine) && !state.found.first) {
         state.found.first = player.name;
         give(state, player, 1);
-        bonus = true;
+        first = true;
       }
-      player.reply = { id: (player.reply?.id || 0) + 1, text, gained, close: close && !gained.length, bonus };
+      const points = gained.reduce((n, k) => n + state.points[k], 0) + combo + first;
+      player.reply = { id: (player.reply?.id || 0) + 1, text, gained, late, close: close && !gained.length && !late.length, points, combo, first };
       const units = new Set(Object.values(state.players).filter((p) => online.includes(p.id)).map((p) => unitOf(state, p)));
       if (gained.length && [...units].every(complete)) reveal(state, now);
       return true;
@@ -427,6 +436,7 @@ export function view(state, { role, owner = false, playerId = null }, online = [
     sound: state.sound,
     points: state.points,
     duration: state.duration,
+    race: !!state.race,
     phase: state.phase,
     idx: state.idx,
     total: state.tracks.length,

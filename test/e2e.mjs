@@ -207,7 +207,7 @@ async function auto() {
   await waitText(ana, 'Bien joué');
   await Promise.all([ana.shot('auto-joueur'), screen.shot('auto-tele')]);
   await answer(ana, artist);
-  await waitText(ana, 'Et en premier');
+  await waitText(ana, 'dont 1 pour la rapidité');
   await waitText(screen, title);
   await screen.shot('auto-reponse');
   await waitText(screen, 'Morceau 2 sur 4');
@@ -239,6 +239,8 @@ async function blocked() {
   await owner.button('Jouer cette liste').click();
   await owner.getByText('Personne', { exact: true }).click();
   await owner.getByText('De chaque téléphone').click();
+  await owner.getByText('Seulement le premier').click();
+  await owner.shot('creer-premier');
   await owner.button('Créer la partie').click();
   await owner.getByLabel('Ton pseudo').fill('Dan');
   await owner.button(/Entrer/).click();
@@ -251,6 +253,17 @@ async function blocked() {
   assert.equal(hit, 'IFRAME', 'le toucher atteint le lecteur');
   await owner.evaluate(() => { yt.blocked = false; yt.playVideo(); });
   await owner.getByText('Touche encore une fois').waitFor({ state: 'detached' });
+  // Seul le premier marque : le second joueur arrive trop tard sur le titre.
+  const eve = await phone('eve');
+  await enter(eve, owner.url().split('/').pop(), 'Eve', 'Les Bleus');
+  const { title } = VIDEOS[(await yt(owner)).id];
+  for (const page of [owner, eve]) {
+    await page.getByLabel('Ta réponse').fill(title);
+    await page.button('Envoyer').click();
+    await waitText(page, page === owner ? 'Bien joué' : 'plus rapide');
+  }
+  await eve.shot('premier-trop-tard');
+  await owner.shot('premier-gagnant');
   // Son bloqué une deuxième fois, mais cette fois un seul toucher suffit.
   await owner.waitForTimeout(6500);
   await owner.evaluate(() => { yt.set(2); yt.blocked = true; });

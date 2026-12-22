@@ -27,6 +27,7 @@ export function PlayerPage({ code }) {
     <main>
       <div class="slot">
         ${state.phase === 'lobby' && html`<${Lobby} state=${state} send=${send} code=${code} />`}
+        ${!['lobby', 'finished'].includes(state.phase) && state.teams.length > 0 && !me.teamId && html`<${PickTeam} state=${state} send=${send} />`}
         ${state.phase === 'finished' && html`<${Podium} state=${state} />`}
         ${state.phase === 'reveal' && html`<h2 class="lead">C’était…</h2><${Answer} track=${state.track} />`}
         ${state.mode === 'host' && ['ready', 'playing', 'buzzed'].includes(state.phase) && html`<${Buzzer} state=${state} send=${send} />`}
@@ -58,12 +59,14 @@ function Join({ code, error, join }) {
   </main>`;
 }
 
+const PickTeam = ({ state, send }) => html`<h2 class="lead">Choisis ton équipe</h2>
+  <div class="pick">${state.teams.map((t) => html`<button key=${t.id} aria-pressed=${t.id === state.me.teamId} style=${`--c:${t.color}`} onClick=${() => send({ t: 'team', teamId: t.id })}>
+    <b>${t.name}</b><small>${state.players.filter((p) => p.teamId === t.id).map((p) => p.name).join(', ') || 'Personne pour l’instant'}</small></button>`)}</div>`;
+
 function Lobby({ state, send, code }) {
   const { me } = state;
   return html`
-    ${state.teams.length > 0 ? html`<h2 class="lead">Choisis ton équipe</h2>
-      <div class="pick">${state.teams.map((t) => html`<button key=${t.id} aria-pressed=${t.id === me.teamId} style=${`--c:${t.color}`} onClick=${() => send({ t: 'team', teamId: t.id })}>
-        <b>${t.name}</b><small>${state.players.filter((p) => p.teamId === t.id).map((p) => p.name).join(', ') || 'Personne pour l’instant'}</small></button>`)}</div>`
+    ${state.teams.length > 0 ? html`<${PickTeam} state=${state} send=${send} />`
       : html`<h2 class="lead">Tu es dans la partie !</h2><p class="with">${state.players.map((p) => p.name).join(', ')}</p>`}
     ${state.owner && state.mode === 'auto' ? html`<div class="controls"><${Copy} text=${joinUrl(code)}>Inviter avec le code ${code}<//><${Link} to=${`/ecran/${code}`} class="btn">Afficher sur une télé<//></div>`
       : html`<p class="wait">${state.mode === 'auto' ? 'Quand tout le monde est là, n’importe qui peut lancer.' : 'La partie va bientôt commencer. Garde cette page ouverte.'}</p>`}`;
@@ -95,18 +98,25 @@ function Buzzer({ state, send }) {
     <p class="wait">${missing || (last?.kind === 'wrong' && !buzz && !me.blocked && phase === 'playing' ? `Mauvaise réponse de ${last.name}` : `Morceau ${state.idx + 1}`)}</p>`;
 }
 
+const Gain = ({ reply }) => {
+  const extra = [reply.combo && '1 pour les deux d’un coup', reply.first && '1 pour la rapidité'].filter(Boolean);
+  return html`<p class="reply">Bien joué ! +${reply.points}${extra.length > 0 && `, dont ${extra.join(' et ')}`}</p>`;
+};
+
 function Write({ state, send, now }) {
   const [text, setText] = useState('');
-  const { got, reply } = state.me;
+  const { reply } = state.me;
+  // Quand seul le premier marque, les réponses trouvées le sont pour tout le monde.
+  const got = state.race ? state.found : state.me.got;
   const first = useRef(reply?.id);
   const waiting = useNow(now, true) < state.startsAt;
   const done = got.title && got.artist;
   const fresh = reply && reply.id !== first.current && reply;
   return html`<div class="chips"><span class=${got.title ? 'ok' : ''}>Titre${got.title && html` <small>${got.title}</small>`}</span><span class=${got.artist ? 'ok' : ''}>Artiste${got.artist && html` <small>${got.artist}</small>`}</span></div>
-    ${done ? html`<h2 class="lead">Tout trouvé !${fresh?.bonus ? ' Et en premier : +1' : ''}</h2>` : html`
+    ${done ? html`<h2 class="lead">Tout trouvé !</h2>${fresh?.gained.length > 0 && html`<${Gain} reply=${fresh} />`}` : html`
     <form class="write" onSubmit=${(e) => { e.preventDefault(); if (text.trim() && !waiting && send({ t: 'answer', idx: state.idx, text })) setText(''); }}>
       <input aria-label="Ta réponse" placeholder="Titre, artiste ou les deux" value=${text} maxlength="60" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="send" autofocus onInput=${(e) => setText(e.target.value)} />
       <button class="btn main" disabled=${waiting || state.paused || !text.trim()}>Envoyer</button>
     </form>
-    <p class="reply" role="status" key=${reply?.id}>${fresh && (fresh.gained.length ? 'Bien joué !' : fresh.close ? html`« ${fresh.text} » : tu y es presque` : html`« ${fresh.text} » : non`)}</p>`}`;
+    <div class="reply" role="status" key=${reply?.id}>${fresh && (fresh.gained.length ? html`<${Gain} reply=${fresh} />` : fresh.late?.length ? 'Juste, mais quelqu’un a été plus rapide' : fresh.close ? html`« ${fresh.text} » : tu y es presque` : html`« ${fresh.text} » : non`)}</div>`}`;
 }
