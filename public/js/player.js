@@ -118,5 +118,6 @@ function Write({ state, send, now }) {
       <input aria-label="Ta réponse" placeholder="Titre, artiste ou les deux" value=${text} maxlength="60" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="send" autofocus onInput=${(e) => setText(e.target.value)} />
       <button class="btn main" disabled=${waiting || state.paused || !text.trim()}>Envoyer</button>
     </form>
-    <div class="reply" role="status" key=${reply?.id}>${fresh && (fresh.gained.length ? html`<${Gain} reply=${fresh} />` : fresh.late?.length ? 'Juste, mais quelqu’un a été plus rapide' : fresh.close ? html`« ${fresh.text} » : tu y es presque` : html`« ${fresh.text} » : non`)}</div>`}`;
+    <div class="reply" role="status" key=${reply?.id}>${fresh && (fresh.gained.length ? html`<${Gain} reply=${fresh} />` : fresh.late?.length ? 'Juste, mais quelqu’un a été plus rapide' : fresh.near?.length ? null : html`« ${fresh.text} » : non`)}
+      ${fresh?.near?.length > 0 && html`<p class="near">« ${fresh.text} » : presque pour ${fresh.near.map((k) => (k === 'title' ? 'le titre' : 'l’artiste')).join(' et ')} !</p>`}</div>`}`;
 }

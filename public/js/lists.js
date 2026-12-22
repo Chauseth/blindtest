@@ -193,14 +193,14 @@ export function ListEditor({ id }) {
       const known = new Set(l.tracks.map((t) => t.videoId));
       return { tracks: [...l.tracks, ...added.filter((t) => !known.has(t.videoId))] };
     })} />
-    <p class="hint">${songs(list.tracks.length)}. Vérifie les titres et les artistes : ce sont les réponses attendues.</p>
+    <p class="hint">${songs(list.tracks.length)}. Titre et artiste sont les réponses à trouver : corrige-les si besoin, avec des mots que tes amis peuvent taper. Pour accepter deux titres, sépare-les par « / ».</p>
     <ol class="tracks">
       ${list.tracks.map((t, i) => html`<li key=${t.videoId}>
         <div class="track">
           <span class="num">${i + 1}</span>
-          <input aria-label="Titre" placeholder="Titre" value=${t.title} maxlength="120" onInput=${(e) => edit(i, { title: e.target.value })} />
-          <input aria-label="Artiste" placeholder="Artiste" value=${t.artist} maxlength="120" onInput=${(e) => edit(i, { artist: e.target.value })} />
-          <label class="start">Début <input key=${t.start} defaultValue=${formatTime(t.start)} inputmode="numeric" onChange=${(e) => edit(i, { start: parseTime(e.target.value) })} /></label>
+          <label class="field"><span>Titre à trouver</span><input placeholder="Titre" value=${t.title} maxlength="120" onInput=${(e) => edit(i, { title: e.target.value })} /></label>
+          <label class="field"><span>Artiste à trouver</span><input placeholder="Artiste" value=${t.artist} maxlength="120" onInput=${(e) => edit(i, { artist: e.target.value })} /></label>
+          <label class="field start"><span>Début</span><input key=${t.start} defaultValue=${formatTime(t.start)} inputmode="numeric" title="Minute et seconde où démarre l’extrait" onChange=${(e) => edit(i, { start: parseTime(e.target.value) })} /></label>
           <div class="row tight">
             <button class="btn small" aria-expanded=${open === t.videoId} onClick=${() => setOpen(open === t.videoId ? null : t.videoId)}>${open === t.videoId ? 'Fermer' : 'Écouter'}</button>
             <button class="btn small" aria-label="Monter" disabled=${!i} onClick=${() => swap(i, i - 1)}>↑</button>

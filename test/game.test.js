@@ -165,6 +165,10 @@ test('correction des réponses', () => {
   no('the', 'The Beatles', 'artist');
   no('bohemian', 'Bohemian Rhapsody');
   assert.equal(matchAnswer('', 'x'), null);
+  assert.equal(matchAnswer('bohemian', 'Bohemian Rhapsody'), 'close');
+  assert.equal(matchAnswer('jackson', 'Michael Jackson', 'artist'), 'close');
+  assert.equal(matchAnswer('thriller', 'Bohemian Rhapsody'), null);
+  ok('unravel', 'unravel / アンラベル');
 });
 
 test('liens, temps et titres YouTube', () => {
@@ -174,6 +178,7 @@ test('liens, temps et titres YouTube', () => {
   assert.equal(parseTime('1m5s'), 65);
   assert.equal(formatTime(83), '1:23');
   assert.deepEqual(guessTrack('Queen – Bohemian Rhapsody (Official Video Remastered)', 'Queen Official'), { artist: 'Queen', title: 'Bohemian Rhapsody' });
+  assert.deepEqual(guessTrack('【Ado】unravel 歌いました', 'Ado'), { artist: 'Ado', title: 'unravel' });
   assert.deepEqual(guessTrack('Formidable', 'Stromae - Topic'), { artist: 'Stromae', title: 'Formidable' });
   assert.deepEqual(guessTrack('Indochine - L\'aventurier (Clip officiel)', 'IndochineVEVO'), { artist: 'Indochine', title: 'L\'aventurier' });
 });

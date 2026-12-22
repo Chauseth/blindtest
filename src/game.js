@@ -201,7 +201,7 @@ export function playerAction(state, player, msg, now, online = []) {
       const track = state.tracks[state.idx];
       const mine = unitOf(state, player);
       const got = (state.answers[mine] ||= {});
-      let close = false;
+      const near = [];
       const gained = [];
       const late = [];
       for (const kind of ['title', 'artist']) {
@@ -214,7 +214,7 @@ export function playerAction(state, player, msg, now, online = []) {
           got[kind] = player.name;
           give(state, player, state.points[kind]);
           gained.push(kind);
-        } else if (result === 'close') close = true;
+        } else if (result === 'close' && !(state.race && state.found[kind])) near.push(kind);
       }
       const complete = (u) => ['title', 'artist'].every((k) => !track[k] || (state.race ? state.found : state.answers[u])?.[k]);
       // Bonus : titre et artiste dans la même réponse, puis rapidité pour le premier qui a tout.
@@ -227,7 +227,7 @@ export function playerAction(state, player, msg, now, online = []) {
         first = true;
       }
       const points = gained.reduce((n, k) => n + state.points[k], 0) + combo + first;
-      player.reply = { id: (player.reply?.id || 0) + 1, text, gained, late, close: close && !gained.length && !late.length, points, combo, first };
+      player.reply = { id: (player.reply?.id || 0) + 1, text, gained, late, near, points, combo, first };
       const units = new Set(Object.values(state.players).filter((p) => online.includes(p.id)).map((p) => unitOf(state, p)));
       if (gained.length && [...units].every(complete)) reveal(state, now);
       return true;

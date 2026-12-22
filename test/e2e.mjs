@@ -74,7 +74,7 @@ async function makeList(page, shot) {
   await page.button('Ajouter').click();
   await waitText(page, '1 morceau non ajouté');
   assert.equal(await page.locator('.tracks > li').count(), 3);
-  assert.equal(await page.getByLabel('Artiste').first().inputValue(), 'Queen');
+  assert.equal(await page.getByLabel('Artiste à trouver').first().inputValue(), 'Queen');
   await page.button('Écouter').nth(1).click();
   await page.button('L’extrait commence ici').waitFor();
   await waitText(page, 'Enregistré');
@@ -175,7 +175,7 @@ async function auto() {
   await friend.getByLabel('Nom de la liste').fill('Liste de Léa');
   await friend.getByLabel('Ajouter des musiques').fill('https://youtu.be/eeeeeeeeeee');
   await friend.button('Ajouter').click();
-  await friend.getByLabel('Artiste').first().waitFor();
+  await friend.getByLabel('Artiste à trouver').first().waitFor();
   await waitText(friend, 'Enregistré');
   await screen.button('Jouer cette liste').click();
   await screen.getByLabel(/Liste de Léa/).check();
@@ -203,6 +203,9 @@ async function auto() {
   const answer = async (page, text) => { await page.getByLabel('Ta réponse').fill(text); await page.button('Envoyer').click(); };
   await answer(bob, 'nimporte quoi');
   await waitText(bob, ': non');
+  await answer(bob, artist.slice(0, -2));
+  await bob.locator('.reply').filter({ hasText: /presque pour l’artiste|Bien joué/ }).waitFor();
+  await bob.shot('auto-presque');
   await answer(ana, title.toLowerCase());
   await waitText(ana, 'Bien joué');
   await Promise.all([ana.shot('auto-joueur'), screen.shot('auto-tele')]);

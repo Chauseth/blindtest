@@ -44,12 +44,18 @@ export function formatTime(seconds) {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 }
 
-const NOISE = /official|officiel|clip|video|vidéo|audio|lyric|paroles|visuali[sz]er|\bhd\b|\bhq\b|\b4k\b|remaster|\bmv\b|\bm\/v\b|\blive\b|version|explicit|prod\b/i;
+const NOISE = /official|officiel|clip|video|vidéo|audio|lyric|paroles|visuali[sz]er|\bhd\b|\bhq\b|\b4k\b|remaster|\bmv\b|\bm\/v\b|\blive\b|version|explicit|prod\b|歌ってみた|歌いました|\bcover\b/i;
 
 /** Devine artiste et titre à partir du titre de la vidéo et du nom de la chaîne. */
 export function guessTrack(videoTitle, channel = '') {
+  const owner = String(channel).replace(/\s+-\s+Topic$/i, '').replace(/VEVO$/i, '').replace(/\s+(official|officiel)$/i, '').trim();
   let text = String(videoTitle)
-    .replace(/[([{][^)\]}]*[)\]}]/g, (m) => (NOISE.test(m) ? ' ' : m))
+    .replace(/[([{【「『][^)\]}】」』]*[)\]}】」』]/g, (m) => {
+      // Un crochet qui ne contient que l'artiste ou une mention technique ne fait pas partie du titre.
+      const inside = normalize(m);
+      return NOISE.test(m) || (inside && inside === normalize(owner)) ? ' ' : m;
+    })
+    .replace(/歌ってみた|歌いました/g, ' ')
     .replace(/\s[|•]\s.*$/, '')
     .replace(/\s+/g, ' ')
     .trim();
@@ -57,7 +63,6 @@ export function guessTrack(videoTitle, channel = '') {
     .replace(/\s+(official|officiel)?\s*(music\s+)?(video|audio|clip|lyrics)(\s+(officiel|official))?$/i, '')
     .replace(/^["“”«»'\s]+|["“”«»'\s]+$/g, '')
     .trim();
-  const owner = String(channel).replace(/\s+-\s+Topic$/i, '').replace(/VEVO$/i, '').replace(/\s+(official|officiel)$/i, '').trim();
   const m = text.match(/^(.+?)\s+[-–—]\s+(.+)$/) || text.match(/^(.+?):\s+(.+)$/);
   if (!m) return { artist: owner, title: strip(text) || text };
   let [, artist, title] = m;
@@ -97,6 +102,8 @@ function targets(value, kind) {
   const raw = String(value ?? '');
   const base = raw.replace(/[([{][^)\]}]*[)\]}]/g, ' ').replace(/\b(feat|ft|featuring)\b.*$/i, ' ');
   const list = [raw, base];
+  // « unravel / アンラベル » : plusieurs réponses acceptées.
+  if (kind === 'title') list.push(...base.split(/\s\/\s/));
   if (kind === 'artist') {
     list.push(...raw.replace(/[()[\]]/g, ' ').split(/,|&|\+|\/|;|\s(?:x|et|and|feat\.?|ft\.?|featuring|avec)\s/i));
   }
@@ -129,6 +136,8 @@ export function matchAnswer(guess, expected, kind = 'title') {
         if (d <= near) best = 'close';
       }
     }
+    // Un mot important du titre suffit pour dire « tu y es presque ».
+    if (n > 1 && target.split(' ').some((t) => t.length >= 4 && words.some((w) => distance(w, t, 1) <= 1))) best = 'close';
   }
   return best;
 }
