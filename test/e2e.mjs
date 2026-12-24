@@ -122,6 +122,12 @@ async function hosted() {
   const [h, a, c] = await Promise.all([host, ana, cleo].map(yt));
   assert.equal(a.state, 1); assert.equal(a.id, 'aaaaaaaaaaa');
   assert.ok(a.pos > 31.5 && Math.abs(a.pos - c.pos) < 0.6 && Math.abs(a.pos - h.pos) < 0.6, `sons calés ${a.pos} ${c.pos} ${h.pos}`);
+  await ana.button('Signaler l’extrait').click();
+  await ana.button('Mauvais timing').click();
+  await waitText(ana, '✓ Signalé');
+  await waitText(host,'Mauvais timing');
+  assert.ok(await ana.button('Buzz').isEnabled());
+  assert.ok(!(await tv.button('Signaler l’extrait').count()));
   // Pause puis reprise : le son doit revenir partout.
   await host.button('Pause').click();
   await Promise.all([ana, cleo].map((p) => p.waitForFunction(() => window.yt.state === 2)));
@@ -155,6 +161,7 @@ async function hosted() {
   await host.button('Morceau suivant').click();
   await host.button('Lecture').click();
   await ana.waitForFunction(() => window.yt?.id === 'bbbbbbbbbbb');
+  await ana.button('Signaler l’extrait').waitFor();
   await host.button('Terminer').click();
   await ana.getByText(/gagnent/).waitFor();
   await Promise.all([ana.shot('joueur-fin'), tv.shot('tele-fin'), host.shot('animateur-fin')]);

@@ -2,7 +2,7 @@ import { html, useEffect, useRef, useState } from '/vendor/preact-htm.js';
 import qrcode from '/vendor/qrcode.js';
 import { connect } from './net.js';
 import { play } from './sound.js';
-import { rules } from './catalog.js';
+import { rules, reportReasons } from './catalog.js';
 import { Player } from './youtube.js';
 
 export { html, useEffect, useRef, useState };
@@ -200,6 +200,60 @@ export const Answer = ({ track }) => track && html`
     <img src=${`https://i.ytimg.com/vi/${track.videoId}/mqdefault.jpg`} alt="" onError=${(e) => e.target.remove()} />
     <div><h2>${track.title || 'Titre non renseigné'}</h2><p>${track.artist}</p></div>
   </div>`;
+
+export function reasonSummary(counts) {
+  return Object.entries(reportReasons).filter(([key]) => counts[key])
+    .map(([key, label]) => counts[key] === 1 ? label : `${label} ×${counts[key]}`).join(' · ');
+}
+
+export function Report({ state, send, online, error }) {
+  const report = state.reporting;
+  if (!report) return null;
+  return html`<${ReportMenu} key=${report.passage} report=${report} idx=${state.idx} send=${send} online=${online} error=${error} />`;
+}
+
+function ReportMenu({ report, idx, send, online, error }) {
+  const dialog = useRef(null);
+  const [pending, setPending] = useState(false);
+  const [notice, setNotice] = useState('');
+  const counts = {};
+  for (const reason of report.reasons || []) counts[reason] = (counts[reason] || 0) + 1;
+  useEffect(() => {
+    if (!pending || report.reason) return;
+    if (error || !online) {
+      setPending(false);
+      setNotice(error || 'Connexion perdue. Réessaie.');
+      return;
+    }
+    const timer = setTimeout(() => { setPending(false); setNotice('Envoi non confirmé. Réessaie.'); }, 6000);
+    return () => clearTimeout(timer);
+  }, [pending, report.reason, online, error]);
+  function submit(reason) {
+    dialog.current.close();
+    if (pending || report.reason) return;
+    if (!send({ t: 'report', idx, passage: report.passage, reason })) {
+      setNotice('Connexion perdue. Réessaie.');
+      return;
+    }
+    setNotice('');
+    setPending(true);
+  }
+  return html`<div class="report">
+    ${report.reason ? html`<small class="sent" role="status">✓ Signalé · ${reportReasons[report.reason]}</small>` : html`
+      <button type="button" class="flag" disabled=${!online || pending} aria-haspopup="dialog" onClick=${() => dialog.current.showModal()}>
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M5 21V4C10 0 14 8 20 4v10c-6 4-10-4-15 0"/></svg>
+        ${pending ? 'Envoi…' : 'Signaler l’extrait'}
+      </button>
+      ${notice && html`<small role="alert" class="error">${notice}</small>`}
+      <dialog ref=${dialog} aria-labelledby="report-title">
+        <h2 id="report-title">Quel est le problème ?</h2>
+        <p class="hint">Morceau ${idx + 1} · La partie continue.</p>
+        ${Object.entries(reportReasons).map(([reason, name]) => html`<button class="btn" type="button" disabled=${!online} onClick=${() => submit(reason)}>${name}</button>`)}
+        <button class="btn quiet" type="button" onClick=${() => dialog.current.close()}>Annuler</button>
+      </dialog>`}
+    ${report.reasons?.length > (report.reason ? 1 : 0) && html`<small class="reports-live" role="status">${reasonSummary(counts)}</small>`}
+  </div>`;
+}
 
 export function SoundCheck() {
   const [checked, setChecked] = useState(false);

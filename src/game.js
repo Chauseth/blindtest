@@ -1,4 +1,5 @@
 // Règles du jeu : fonctions pures sur un état JSON, sans réseau ni stockage.
+import { reportReasons } from '../public/js/catalog.js';
 import { VIDEO_ID, matchAnswer } from '../public/js/text.js';
 
 export const TEAM_PRESETS = [
@@ -148,6 +149,8 @@ function goTo(state, idx, now) {
     return;
   }
   state.idx = idx;
+  state.passage = crypto.randomUUID();
+  state.reports = {};
   state.endsAt = null;
   state.started = true;
   state.buzz = null;
@@ -221,6 +224,27 @@ export function join(state, { name, token }) {
   const player = { id: uid(), name, token, teamId: null, score: 0 };
   state.players[player.id] = player;
   return { player };
+}
+
+// Un retour concerne le passage réellement affiché, même si la même vidéo revient.
+function reporter(state, who) {
+  if (who.owner) return 'owner';
+  if (who.role === 'player' && state.players[who.playerId]) return who.playerId;
+  return null;
+}
+
+function reportable(state) {
+  return !!state.tracks[state.idx] && ['playing', 'buzzed', 'reveal'].includes(state.phase);
+}
+
+export function reportTrack(state, who, msg) {
+  const author = reporter(state, who);
+  if (!author || !reportable(state) || msg.idx !== state.idx || msg.passage !== (state.passage || 'legacy')
+      || typeof msg.reason !== 'string' || !Object.hasOwn(reportReasons, msg.reason)) return false;
+  const reports = (state.reports ||= {});
+  if (reports[author]) return false;
+  reports[author] = msg.reason;
+  return true;
 }
 
 /** Applique l'action d'un joueur. Renvoie true si l'état a changé. */
@@ -523,8 +547,14 @@ export function view(state, { role, owner = false, playerId = null }, online = [
     || (role === 'tv' && owner && state.mode === 'auto' && state.sound === 'main');
   const me = state.players[playerId];
   const mine = me && unitOf(state, me);
+  const author = reporter(state, { role, owner, playerId });
   return {
     code: state.code,
+    reporting: reportable(state) && author ? {
+      passage: state.passage || 'legacy',
+      reason: state.reports?.[author],
+      reasons: owner ? Object.values(state.reports || {}) : undefined,
+    } : undefined,
     mode: state.mode,
     sound: state.sound,
     points: state.points,

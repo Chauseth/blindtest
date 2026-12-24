@@ -21,3 +21,11 @@ export function catalogue(base) {
 
 export const catalog = catalogue(base).map((l) => ({ ...l, id: 'catalog-' + l.id }));
 export const summary = catalog.map(({ id, name, tracks }) => ({ id, name, count: tracks.length, ready: tracks.length }));
+
+// Même référence pour un extrait présent dans plusieurs thèmes. Une correction
+// du minutage ou de la vidéo démarre une nouvelle série de compteurs.
+export async function clipRef(track) {
+  const descriptor = [track.videoId, track.start || 0, track.end || 0, track.revision || 0].join(':');
+  const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(descriptor));
+  return [...new Uint8Array(hash, 0, 10)].map((n) => n.toString(16).padStart(2, '0')).join('');
+}

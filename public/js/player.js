@@ -1,4 +1,4 @@
-import { Round, SoundCheck, Answer, AutoControls, Disc, Gone, Link, Offline, Podium, Scores, Timer, html, joinUrl, Copy, ranking, useEffect, useLast, useNow, useRef, useRoom, useState, useYouTube } from './ui.js';
+import { Report, Round, SoundCheck, Answer, AutoControls, Disc, Gone, Link, Offline, Podium, Scores, Timer, html, joinUrl, Copy, ranking, useEffect, useLast, useNow, useRef, useRoom, useState, useYouTube } from './ui.js';
 import { remember } from './home.js';
 import { nickname, ownerToken, playerToken } from './store.js';
 import { keepAwake, play } from './sound.js';
@@ -34,6 +34,7 @@ export function PlayerPage({ code }) {
         ${state.phase === 'reveal' && html`<h2 class="lead">C’était…</h2><${Answer} track=${state.track} />`}
         ${(!state.teams.length || me.teamId) && state.mode === 'host' && ['ready', 'playing', 'buzzed'].includes(state.phase) && html`<${Buzzer} state=${state} send=${send} />`}
         ${(!state.teams.length || me.teamId) && state.mode === 'auto' && state.phase === 'playing' && html`<${Timer} state=${state} now=${now} /><${Write} key=${state.idx} state=${state} send=${send} now=${now} />`}
+        <${Report} state=${state} send=${send} online=${online} error=${error} />
       </div>
       <div class="slot">
         ${phones && html`<${Disc} yt=${yt} spinning=${playing || state.phase === 'reveal'} show=${state.phase === 'reveal'} />`}
@@ -85,7 +86,7 @@ function Buzzer({ state, send }) {
     if (send({ t: 'buzz', idx: state.idx })) { setPressed(state.idx); navigator.vibrate?.(40); setTimeout(() => setPressed(-1), 1500); }
   };
   useEffect(() => {
-    const key = (e) => { if (e.code === 'Space' && !e.repeat) { e.preventDefault(); press(); } };
+    const key = (e) => { if (e.code === 'Space' && !e.repeat && !e.target.closest?.('.report, input, select, textarea')) { e.preventDefault(); press(); } };
     addEventListener('keydown', key);
     return () => removeEventListener('keydown', key);
   });

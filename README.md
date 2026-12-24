@@ -16,6 +16,20 @@ Les variantes de réponse sont séparées par un point-virgule dans l’éditeur
 
 Les parties sont conservées pendant 24 heures après la dernière activité. Si tous les joueurs se déconnectent, le créateur peut reprendre au retour. Raccourcis de l’animateur : espace pour lecture ou pause, flèche droite pour le morceau suivant.
 
+## Signaler un extrait
+
+Pendant le jeu ou la révélation, sélectionne « Signaler l’extrait », puis le motif. Le signalement ne modifie ni la lecture ni les scores. Le créateur voit les motifs en direct. Chaque participant peut signaler une fois par passage.
+
+Les retours sur les créations du groupe sont disponibles dans « Mes listes de musiques » sous « Extraits signalés ». Le lien « Vérifier l’extrait » permet de retrouver la fiche. Les 150 derniers extraits distincts sont conservés par groupe jusqu’à leur traitement.
+
+### Reprendre les morceaux signalés du catalogue
+
+Pour une demande de maintenance après une soirée, lancer `node scripts/reports.mjs`. Cette commande rapproche les compteurs de production du catalogue local et classe les extraits par nombre de retours. Si le réseau local est indisponible, lire [les compteurs anonymes](https://blindtest.chauseth.workers.dev/api/catalog/reports) dans le navigateur, puis passer leur JSON à `node scripts/reports.mjs fichier.json`.
+
+L’API publique renvoie uniquement des références et des compteurs par motif et sortie sonore. Les champs `silent`, `strange` et `timing` correspondent à « Pas de son », « Extrait étrange » et « Mauvais timing ». Les compteurs survivent à la suppression de la partie. Ils n’incluent ni code de groupe, ni pseudo, ni titre, ni lien vidéo.
+
+Vérifier les fiches concernées dans `src/listes-de-base.json` avant toute correction. Un même extrait peut apparaître dans plusieurs thèmes. Un changement de vidéo, de début ou de fin ouvre automatiquement une nouvelle série de compteurs. Pour une autre correction vérifiée, incrémenter `revision` sur la fiche. Les retours des anciennes versions sont comptés séparément. Ne pas écarter un retour sans vérification.
+
 ## Mettre en ligne (gratuit)
 
 L'appli tourne sur l'offre gratuite de Cloudflare Workers :

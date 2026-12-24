@@ -1,11 +1,11 @@
-import { Round, SoundCheck, go, Answer, AutoControls, Disc, Gone, Invite, Offline, Podium, Scores, Timer, html, ranking, useEffect, useGameSounds, useRoom, useYouTube } from './ui.js';
+import { Report, Round, SoundCheck, go, Answer, AutoControls, Disc, Gone, Invite, Offline, Podium, Scores, Timer, html, ranking, useEffect, useGameSounds, useRoom, useYouTube } from './ui.js';
 import { remember } from './home.js';
 import { ownerToken } from './store.js';
 import { keepAwake } from './sound.js';
 
 export function Tv({ code }) {
   const owner = ownerToken(code);
-  const { state, send, now, online, gone } = useRoom(code, { role: 'tv', owner });
+  const { state, send, now, online, gone, error } = useRoom(code, { role: 'tv', owner });
   const control = !!state && state.owner && state.mode === 'auto';
   const speaker = control && state.sound === 'main';
   const yt = useYouTube(speaker ? state : null, now, { volume: 90, onBroken: () => send({ t: 'broken', idx: state.idx }) });
@@ -21,7 +21,7 @@ export function Tv({ code }) {
   const playing = phase === 'playing' && !state.paused;
   return html`<div class="tv">
     <${Offline} online=${online} />
-    <header><b>Blindtest</b>${phase !== 'lobby' && html`<span>Code <b>${code}</b></span>`}${state.idx >= 0 && phase !== 'finished' && html`<span>Morceau ${state.idx + 1} sur ${state.total}</span>`}</header>
+    <header><b>Blindtest</b>${phase !== 'lobby' && html`<span>Code <b>${code}</b></span>`}${state.idx >= 0 && phase !== 'finished' && html`<span>Morceau ${state.idx + 1} sur ${state.total}</span>`}<${Report} state=${state} send=${send} online=${online} error=${error} /></header>
     <main class=${`phase-${phase}`}>
       ${phase === 'finished' ? html`<section class="final"><${Podium} state=${state} />${control && html`<${AutoControls} state=${state} send=${send} />`}</section>` : html`
       <section class="show">

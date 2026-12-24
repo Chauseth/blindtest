@@ -1,4 +1,4 @@
-import { Round, SoundCheck, Gone, Invite, Logo, Offline, Podium, html, ranking, useEffect, useGameSounds, useRoom, useState, useYouTube } from './ui.js';
+import { Report, Round, SoundCheck, Gone, Invite, Logo, Offline, Podium, html, ranking, useEffect, useGameSounds, useRoom, useState, useYouTube } from './ui.js';
 import { AddLinks } from './lists.js';
 import { Stepper, remember } from './home.js';
 import { ownerToken } from './store.js';
@@ -7,7 +7,7 @@ import { keepAwake } from './sound.js';
 
 export function Host({ code }) {
   const room = useRoom(code, { role: 'host', owner: ownerToken(code) });
-  const { state, send, now, online, gone } = room;
+  const { state, send, now, online, gone, error } = room;
   const [volume, setVolume] = useState(80);
   const yt = useYouTube(state, now, { volume });
   useGameSounds(state?.last);
@@ -16,7 +16,7 @@ export function Host({ code }) {
 
   useEffect(() => {
     const onKey = (e) => {
-      if (!state || e.target.closest('input,textarea,select,button,a') || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (!state || e.target.closest('input,textarea,select,button,a,dialog') || e.metaKey || e.ctrlKey || e.altKey) return;
       if (e.key === ' ') { e.preventDefault(); send({ t: state.play?.at === null ? 'play' : 'pause' }); }
       if (e.key === 'ArrowRight' && state.phase !== 'buzzed') send({ t: 'next' });
     };
@@ -34,6 +34,7 @@ export function Host({ code }) {
       <${Logo} />
       ${state.phase !== 'lobby' && html`<span class="mini-code">Code <b>${code}</b></span>`}
       <span class="grow"></span>
+      <${Report} state=${state} send=${send} online=${online} error=${error} />
       <a class="btn" href=${`/ecran/${code}`} target="_blank">Ouvrir l’écran télé</a>
       ${live && html`<button class="btn quiet" onClick=${() => confirm('Terminer la partie et afficher le podium ?') && send({ t: 'finish' })}>Terminer</button>`}
     </header>
@@ -41,7 +42,7 @@ export function Host({ code }) {
       <main class="stage">
         <div class="slot">
         <${Round} state=${state} />
-        ${state.phase === 'lobby' && true && html`<${SoundCheck} />`}
+        ${state.phase === 'lobby' && html`<${SoundCheck} />`}
         ${state.phase === 'lobby' && html`<${Invite} code=${code} />
           <button class="btn main wide" disabled=${!state.players.some((p) => p.online)} onClick=${() => send({ t: 'start' })}>${state.players.length ? 'Commencer la partie' : 'En attente des joueurs…'}</button>
           <${Settings} state=${state} send=${send} />`}

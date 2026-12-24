@@ -1,9 +1,11 @@
 import { DurableObject } from 'cloudflare:workers';
-import { clean, cleanTracks, createGame, draw, drawRounds, suspend, int, join, mayControl, nextDeadline, ownerAction, playerAction, tick, view } from './game.js';
+import { clean, cleanTracks, createGame, draw, drawRounds, suspend, int, join, mayControl, nextDeadline, ownerAction, playerAction, reportTrack, tick, view } from './game.js';
 
-import { catalog, summary } from './catalog.js';
+import { catalog, summary, clipRef } from './catalog.js';
 import { isBase } from '../public/js/catalog.js';
 
+// Le caractère « : » n'est jamais produit par groupKey.
+const maintenance = (env) => env.GROUPS.get(env.GROUPS.idFromName('internal:catalog'));
 const LETTERS = 'BCDFGHJKLMNPQRSTVWXZ';
 const ROOM_TTL = 24 * 3600 * 1000;
 const MAX_BODY = 200_000;
@@ -32,6 +34,10 @@ export default {
     const origin = request.headers.get('Origin');
     if (origin && new URL(origin).host !== url.host) return fail('Origine refusée.', 403);
 
+    if (path[0] === 'catalog' && path[1] === 'reports') {
+      if (method !== 'GET') return fail('Lecture seule.', 405);
+      return json(await maintenance(env).catalogReports());
+    }
     if (path[0] === 'catalog' && method === 'GET') {
       return json(summary);
     }
@@ -51,6 +57,14 @@ export default {
       if (!key) return fail('Le code de groupe doit faire au moins 6 caractères.');
       const group = env.GROUPS.get(env.GROUPS.idFromName(key));
       const id = path[3];
+      if (path[2] === 'reports') {
+        if (method === 'GET' && !id) return json(await group.reports());
+        if (method === 'DELETE' && id) {
+          return await group.resolveReport(id, Number(url.searchParams.get('version')))
+            ? json({ ok: true }) : fail('Ce signalement a changé. Actualise les retours du groupe.', 409);
+        }
+        return fail('Action indisponible.', 405);
+      }
       if (method === 'GET' && !id) return json((await group.lists()).filter((l) => !isBase(l)));
       if (id && isBase({ id })) return fail('Les morceaux du catalogue restent secrets.', 403);
       if (method === 'POST' && id && path[4] === 'move') {
@@ -93,7 +107,9 @@ async function createRoom(data, env) {
   const sources = new Map(found.map((l) => [l.id, l]));
   if (ids.some((id) => !sources.has(id))) return fail('Une liste a disparu. Recharge la page.', 404);
   const secretQueue = ids.some((id) => isBase({ id }));
-  const lists = (rounds ? asked : ids).map((id) => sources.get(id).tracks.filter((t) => data.mode !== 'auto' || t.title || t.artist));
+  const lists = (rounds ? asked : ids).map((id) => sources.get(id).tracks
+    .filter((t) => data.mode !== 'auto' || t.title || t.artist)
+    .map((t) => ({ ...t, sourceId: id })));
   if (data.mode === 'auto' && !lists.some((l) => l.length)) return fail('Choisis une liste avec des réponses.');
   const count = int(data.count, 1, 300, 300);
   const config = rounds?.map((r) => ({
@@ -108,13 +124,60 @@ async function createRoom(data, env) {
     const code = Array.from(crypto.getRandomValues(new Uint8Array(4)), (n) => LETTERS[n % LETTERS.length]).join('');
     const ownerToken = crypto.randomUUID();
     const room = env.ROOMS.get(env.ROOMS.idFromName(code));
-    if (await room.create({ ...data, secretQueue, plan: evening?.plan, tracks, code, ownerToken }, pool)) return json({ code, ownerToken });
+    if (await room.create({ ...data, group: key, secretQueue, plan: evening?.plan, tracks, code, ownerToken }, pool)) return json({ code, ownerToken });
   }
   return fail('Impossible de créer la partie, réessaie.', 503);
 }
 
 /** Les listes de musiques d'un groupe d'amis. */
 export class Group extends DurableObject {
+  // Statistiques anonymes du catalogue, indépendantes de la durée de vie de la salle.
+  async catalogReports() {
+    const rows = await this.ctx.storage.list({ prefix: 'clip:' });
+    return [...rows.values()];
+  }
+
+  async countIssue(ref, reason, sound) {
+    const key = 'clip:' + ref;
+    await this.ctx.storage.transaction(async (tx) => {
+      const row = await tx.get(key) || { ref, reasons: {}, main: 0, phones: 0 };
+      row.reasons[reason] = (row.reasons[reason] || 0) + 1;
+      row[sound]++;
+      await tx.put(key, row);
+    });
+  }
+
+  async reports() {
+    const all = await this.ctx.storage.list({ prefix: 'report:' });
+    return [...all.values()].sort((a, b) => b.updated - a.updated);
+  }
+
+  // Accessible depuis la salle uniquement. Aucun nom de joueur, code de partie ou texte libre.
+  async recordReport(item, reason) {
+    return this.ctx.storage.transaction(async (tx) => {
+      const entries = await tx.list({ prefix: 'report:' });
+      const same = [...entries.values()].find((r) => r.listId === item.listId && r.ref === item.ref
+        && r.start === item.start && r.end === item.end);
+      if (!same && entries.size >= 150) {
+        const oldest = [...entries.values()].sort((a, b) => a.updated - b.updated)[0];
+        await tx.delete('report:' + oldest.id);
+      }
+      const reasons = same?.reasons || {};
+      reasons[reason] = (reasons[reason] || 0) + 1;
+      const id = same?.id || crypto.randomUUID();
+      const updated = Math.max(Date.now(), (same?.updated || 0) + 1);
+      await tx.put('report:' + id, { ...item, id, reasons, updated });
+    });
+  }
+
+  async resolveReport(id, version) {
+    return this.ctx.storage.transaction(async (tx) => {
+      const key = 'report:' + id;
+      if ((await tx.get(key))?.updated !== version) return false;
+      return tx.delete(key);
+    });
+  }
+
   async lists() {
     const all = await this.ctx.storage.list({ prefix: 'list:' });
     return [...all.values()]
@@ -175,6 +238,9 @@ export class Room extends DurableObject {
   async create(options, pool) {
     if (this.game) return false;
     this.game = createGame(options);
+    // Garder les références des listes hors des pistes diffusées aux navigateurs.
+    this.game.reportGroup = options.group;
+    this.game.sources = options.tracks.slice(0, this.game.tracks.length).map((t) => t.sourceId);
     if (pool) await this.savePool(pool);
     await this.save();
     return true;
@@ -199,6 +265,10 @@ export class Room extends DurableObject {
       const { tracks, plan } = drawRounds(lists, pool.rounds, played);
       if (plan.length === pool.rounds.length) Object.assign(this.game, { tracks, plan });
     } else this.game.tracks = draw(lists, pool.count, played);
+    if (this.game.tracks.some((t) => t.sourceId)) {
+      this.game.sources = this.game.tracks.map((t) => t.sourceId);
+      this.game.tracks = cleanTracks(this.game.tracks);
+    }
     await this.ctx.storage.put('pool', { ...pool, played: left ? played : [] });
   }
 
@@ -261,6 +331,60 @@ export class Room extends DurableObject {
     return new Response(null, { status: 101, webSocket: client });
   }
 
+  async report(ws, who, msg) {
+    const game = this.game;
+    const author = who.owner ? 'owner' : who.playerId;
+    const error = (message) => ws.send(JSON.stringify({ t: 'error', error: message }));
+    const reports = { ...game.reports };
+    if (!reportTrack({ ...game, reports }, who, msg)) {
+      this.send(ws);
+      return;
+    }
+    // Une deuxième pression pendant l’écriture ne doit pas compter deux fois.
+    const request = msg.passage + ':' + author;
+    this.pendingReports ||= new Set();
+    if (this.pendingReports.has(request)) return;
+    this.pendingReports.add(request);
+    const track = game.tracks[game.idx];
+    const listId = game.sources?.[game.idx] || null;
+    const sound = game.sound;
+    try {
+      // Une salle ouverte avant cette évolution ne contient pas encore ses sources.
+      if ((listId && isBase({ id: listId })) || (!listId && !game.reportGroup && game.secretQueue)) {
+        const theme = listId
+          ? catalog.find((l) => l.id === listId.replace(/^base-/, 'catalog-'))
+          : catalog.find((l) => l.tracks.some((t) => t.videoId === track.videoId));
+        const original = theme?.tracks.find((t) => t.videoId === track.videoId);
+        if (original) {
+          const ref = await clipRef({ ...track, revision: original.revision });
+          await maintenance(this.env).countIssue(ref, msg.reason, sound);
+        } else {
+          error('Cet extrait a changé. Il ne fait plus partie du catalogue.');
+          return;
+        }
+      } else if (game.reportGroup) {
+        const groups = this.env.GROUPS;
+        await groups.get(groups.idFromName(game.reportGroup)).recordReport({
+          listId, ref: track.videoId, title: track.title, artist: track.artist,
+          start: track.start, end: track.end ?? null,
+        }, msg.reason);
+      }
+    } catch {
+      error('Signalement non enregistré. Réessaie.');
+      return;
+    } finally {
+      this.pendingReports.delete(request);
+    }
+    // La manche peut avoir changé pendant l'écriture distante.
+    if (game !== this.game || (game.passage || 'legacy') !== msg.passage) return;
+    (game.reports ||= {})[author] = msg.reason;
+    await this.ctx.storage.put('game', game);
+    for (const client of this.ctx.getWebSockets()) {
+      const viewer = client.deserializeAttachment();
+      if (viewer?.owner || (who.playerId && viewer?.playerId === who.playerId)) this.send(client);
+    }
+  }
+
   async webSocketMessage(ws, raw) {
     if (!this.game || typeof raw !== 'string' || raw.length > MAX_BODY) return;
     let msg;
@@ -270,6 +394,7 @@ export class Room extends DurableObject {
     if (msg.t === 'time') { ws.send(JSON.stringify({ t: 'time', c: msg.c, s: now })); return; }
 
     const who = ws.deserializeAttachment();
+    if (msg.t === 'report') return this.report(ws, who, msg);
     let changed = false;
     if (msg.t === 'join' && who.role === 'player') {
       const token = clean(msg.token, 60);

@@ -192,7 +192,9 @@ test('listes toutes prêtes : chaque morceau est valide, unique, et sa réponse 
     assert.match(list.id, /^[a-z0-9-]{1,30}$/);
     assert.equal(cleanTracks(list.tracks).length, list.tracks.length);
     for (const t of list.tracks) {
-      assert.deepEqual(cleanTracks([t])[0], t);
+      const { revision, ...track } = t;
+      if (revision !== undefined) assert.ok(Number.isInteger(revision) && revision > 0);
+      assert.deepEqual(cleanTracks([track])[0], track);
       assert.ok(!seen.has(t.videoId), `doublon : ${t.title}`);
       seen.add(t.videoId);
       for (const part of t.title.split(' / ')) assert.equal(matchAnswer(part, t.title), 'exact', part);

@@ -1,4 +1,4 @@
-import { Copy, Link, Logo, go, html, songs, useEffect, useRef, useState } from './ui.js';
+import { reasonSummary, Copy, Link, Logo, go, html, songs, useEffect, useRef, useState } from './ui.js';
 import { api } from './net.js';
 import { groupCode, hasGroup } from './store.js';
 import { isBase } from './catalog.js';
@@ -48,6 +48,7 @@ export function Lists() {
     <h1>Mes listes de musiques</h1>
     <p class="error" role="alert">${error}</p>
     ${lists === null ? html`<p>Chargement…</p>` : html`
+      <${GroupReports} key=${group} group=${group} lists=${lists} />
       <div class="library-tools"><input type="search" aria-label="Rechercher une liste" placeholder="Rechercher une liste…" value=${query} onInput=${(e) => setQuery(e.target.value)} />
         <select aria-label="Trier mes listes" value=${sort} onChange=${(e) => setSort(e.target.value)}><option value="recent">Plus récentes</option><option value="name">Nom</option><option value="size">Taille</option></select></div>
       <section class="collection"><h2>Mes listes <small>${own.length}</small></h2>
@@ -85,6 +86,37 @@ export function Lists() {
         </form>`}
     </section>
   </main>`;
+}
+
+function GroupReports({ group, lists }) {
+  const [rows, setRows] = useState([]);
+  const [error, setError] = useState('');
+  const path = `groups/${encodeURIComponent(group)}/reports`;
+  const load = () => api(path).then(setRows).catch((e) => setError(e.message));
+  useEffect(() => { load(); }, [group]);
+  async function resolve(row) {
+    setError('');
+    try {
+      await api(`${path}/${row.id}?version=${row.updated}`, { method: 'DELETE' });
+    } catch (e) { setError(e.message); }
+    await load();
+  }
+  if (!rows.length && !error) return null;
+  return html`<details class="issues"><summary>Extraits signalés · ${rows.length}</summary>
+    <p class="error" role="alert">${error}</p>
+    ${rows.map((row) => {
+      const list = lists.find((l) => l.id === row.listId);
+      return html`<article key=${row.id}>
+        <b>${row.title || 'Sans titre'} ${row.artist && '· ' + row.artist}</b>
+        <small>${list?.name || 'Hors liste'} · ${formatTime(row.start)}${row.end ? ' – ' + formatTime(row.end) : ''}</small>
+        <p>${reasonSummary(row.reasons)}</p>
+        <div class="row">
+          ${list && html`<${Link} class="btn small" to=${`/listes/${list.id}?extrait=${encodeURIComponent(row.ref)}`}>Vérifier l’extrait<//>`}
+          <button type="button" class="btn small" onClick=${() => resolve(row)}>Marquer comme traité</button>
+        </div>
+      </article>`;
+    })}
+  </details>`;
 }
 
 function ReadyLists({ matches }) {
@@ -221,6 +253,7 @@ export function ListEditor({ id }) {
   const group = groupCode();
   const path = `groups/${encodeURIComponent(group)}/lists/${id}`;
   const [list, setList] = useState(null);
+  const [focus, setFocus] = useState(() => new URLSearchParams(location.search).get('extrait'));
   const [error, setError] = useState('');
   const [saved, setSaved] = useState('');
   const [open, setOpen] = useState(null);
@@ -336,9 +369,10 @@ export function ListEditor({ id }) {
     const videoId = parseLinks(link)[0]?.videoId;
     if (!videoId || list.tracks.some((t) => t.videoId === videoId)) return alert('Lien invalide ou vidéo déjà présente.');
     setChecked([]);
+    if (focus) setFocus(videoId);
     edit(i, { videoId });
   }
-  const visible = (t) => normalize(t.title + ' ' + t.artist).includes(normalize(query)) &&
+  const visible = (t) => (!focus || focus === t.videoId) && normalize(t.title + ' ' + t.artist).includes(normalize(query)) &&
     (!filter || (filter === 'missing' && (!t.title || !t.artist)) || (filter === 'duplicate' && duplicates[t.videoId])
     || (filter === 'broken' && checks[t.videoId] === false));
   if (!list) return html`<main class="page narrow"><${Logo} />${error ? html`<p class="alert">${error}</p><${Link} to="/listes" class="btn">Retour aux listes<//>` : html`<p>Chargement…</p>`}</main>`;
@@ -361,6 +395,8 @@ export function ListEditor({ id }) {
       return { tracks };
     })} />
     <p class="hint">${songs(list.tracks.length)}. Titre et artiste sont les réponses à trouver : corrige-les si besoin, avec des mots que tes amis peuvent taper. Pour accepter deux titres, sépare-les par « / ».</p>
+    ${focus && html`<div class="row"><b>${list.tracks.some((t) => t.videoId === focus) ? 'Extrait signalé' : 'Cet extrait ne figure plus dans la liste.'}</b>
+      <button class="btn small" onClick=${() => setFocus(null)}>Afficher toute la liste</button></div>`}
     <div class="library-tools"><input type="search" aria-label="Filtrer les morceaux" placeholder="Titre ou artiste…" value=${query} onInput=${(e) => setQuery(e.target.value)} />
       <select aria-label="Filtre" value=${filter} onChange=${(e) => setFilter(e.target.value)}>
         <option value="">Tous les morceaux</option><option value="missing">Champ manquant</option>

@@ -373,3 +373,25 @@ input.edit.title { font-size: 1.5rem; font-weight: 800; font-stretch: 85%; }
   .formats .btn { padding-inline: .4rem; }
   .programme { font-size: .95rem; }
 }
+
+/* Signalement d'un extrait */
+.report { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: .5rem; }
+.flag {
+  display: inline-flex; gap: .45rem; align-items: center; min-height: 44px;
+  padding: .5rem .85rem; border: 1px solid var(--line); border-radius: 2rem;
+  font-size: .95rem; font-weight: 700; background: var(--card); color: var(--soft);
+}
+.flag:enabled:hover { color: var(--ink); border-color: var(--action); }
+.flag:disabled { opacity: .6; }
+.report dialog {
+  color: var(--ink); background: var(--paper); border: 1px solid var(--line);
+  padding: 1.3rem; width: min(92vw, 390px); border-radius: var(--r); text-align: left;
+}
+.report dialog[open] { display: grid; gap: .7rem; }
+.report dialog::backdrop { background: #080713b8; }
+.report .sent, .reports-live { font-weight: 700; font-size: .95rem; }
+.reports-live { background: var(--action); color: var(--action-ink); padding: .4rem .7rem; border-radius: .7rem; }
+.issues { padding: .8rem 1rem; border-radius: var(--r); border: 1px solid var(--line); background: var(--card); }
+.issues summary { cursor: pointer; font-weight: 800; padding: .5rem 0; }
+.issues article { display: grid; gap: .5rem; padding: .8rem 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+.issues small { color: var(--soft); }
