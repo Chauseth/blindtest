@@ -54,7 +54,7 @@ npm run test:e2e   # parties complètes dans des navigateurs (Playwright requis,
 | `src/game.js` | Règles du jeu, sans réseau ni stockage |
 | `src/worker.js` | API, parties en temps réel et listes (Durable Objects) |
 | `public/js/` | Écrans joueur, animateur, télé et listes (Preact, sans étape de build) |
-| `src/listes-de-base.json` | Sélections intégrées, côté serveur |
+| `src/listes-de-base.json` | Sélections intégrées, côté serveur. Le champ `themes` range un morceau dans des sélections supplémentaires de `src/catalog.js` |
 | `public/js/youtube.js` | Lecteur YouTube calé sur l'horloge du serveur |
 
 Limite connue : quand le son sort des téléphones, l'identifiant de la vidéo y est forcément envoyé. Un joueur qui fouille dans les outils du navigateur peut donc le retrouver.
