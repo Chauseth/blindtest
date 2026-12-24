@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { COUNTDOWN, createGame, draw, join, mayControl, ownerAction, playerAction, tick, view } from '../src/game.js';
+import { COUNTDOWN, cleanTracks, createGame, draw, join, mayControl, ownerAction, playerAction, tick, view } from '../src/game.js';
 import { formatTime, guessTrack, matchAnswer, parseLinks, parseTime } from '../public/js/text.js';
 
 const TRACKS = [
@@ -181,4 +181,27 @@ test('liens, temps et titres YouTube', () => {
   assert.deepEqual(guessTrack('【Ado】unravel 歌いました', 'Ado'), { artist: 'Ado', title: 'unravel' });
   assert.deepEqual(guessTrack('Formidable', 'Stromae - Topic'), { artist: 'Stromae', title: 'Formidable' });
   assert.deepEqual(guessTrack('Indochine - L\'aventurier (Clip officiel)', 'IndochineVEVO'), { artist: 'Indochine', title: 'L\'aventurier' });
+});
+
+test('listes toutes prêtes : chaque morceau est valide, unique, et sa réponse est acceptée', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const lists = JSON.parse(await readFile(new URL('../public/listes-de-base.json', import.meta.url)));
+  const seen = new Set();
+  for (const list of lists) {
+    assert.match(list.id, /^[a-z0-9-]{1,30}$/);
+    assert.equal(cleanTracks(list.tracks).length, list.tracks.length);
+    for (const t of list.tracks) {
+      assert.deepEqual(cleanTracks([t])[0], t);
+      assert.ok(!seen.has(t.videoId), `doublon : ${t.title}`);
+      seen.add(t.videoId);
+      for (const part of t.title.split(' / ')) assert.equal(matchAnswer(part, t.title), 'exact', part);
+      if (t.artist) assert.equal(matchAnswer(t.artist.split(/,|\s\/\s/)[0], t.artist, 'artist'), 'exact', t.artist);
+    }
+  }
+});
+
+test('un morceau sans artiste n’en demande pas', () => {
+  const g = createGame({ code: 'BCDF', ownerToken: 'o', mode: 'auto', tracks: [{ videoId: 'aaaaaaaaaaa', title: 'Star Wars' }] });
+  ownerAction(g, { t: 'start' }, 0);
+  assert.deepEqual(view(g, { role: 'player' }).asks, { title: true, artist: false });
 });

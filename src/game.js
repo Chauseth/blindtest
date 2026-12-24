@@ -452,6 +452,8 @@ export function view(state, { role, owner = false, playerId = null }, online = [
     buzz: state.buzz,
     blocked: state.blocked,
     found: state.found,
+    // Ce qu'il y a à trouver : certains morceaux n'ont qu'un titre, comme les musiques de films.
+    asks: track ? { title: !!track.title, artist: !!track.artist } : null,
     answered: revealed || state.phase === 'playing' ? Object.fromEntries(Object.entries(state.answers).map(([u, a]) => [u, { title: !!a.title, artist: !!a.artist }])) : {},
     last: state.last,
     owner,

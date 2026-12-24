@@ -1,7 +1,7 @@
 // Parties complètes dans de vrais navigateurs, avec un faux lecteur YouTube.
 // Lancer d'abord « npm run dev », puis « npm run test:e2e » (Playwright doit être installé).
 import { createRequire } from 'node:module';
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 
 const { chromium } = createRequire(import.meta.url)('playwright');
@@ -277,7 +277,37 @@ async function blocked() {
   await owner.locator('.blocked').waitFor({ state: 'detached' });
 }
 
-const results = await Promise.allSettled([hosted(), auto(), blocked()]);
+/** Les listes toutes prêtes s'ajoutent sans montrer les morceaux, et une musique de film n'a qu'un titre à trouver. */
+async function ready() {
+  const base = JSON.parse(readFileSync(new URL('../public/listes-de-base.json', import.meta.url)));
+  const owner = await phone('listes');
+  listPages.push(owner);
+  await owner.goto(`${BASE}/listes`);
+  await owner.button('Ajouter Films et séries').click();
+  await waitText(owner, 'Ajoutée');
+  await owner.shot('listes-pretes');
+  await owner.button('Tout ajouter').click();
+  await owner.waitForFunction((n) => document.querySelectorAll('.ready .tag').length === n && document.querySelectorAll('.lists li').length === n, base.length);
+  const page = await owner.content();
+  for (const t of base[0].tracks) assert.ok(!page.includes(t.artist), 'aucun morceau affiché');
+  const wide = await owner.evaluate(() => document.documentElement.scrollWidth);
+  assert.ok(wide <= 390, `débordement listes ${wide}`);
+  await owner.goto(`${BASE}/creer?mode=auto&liste=base-films-series`);
+  await owner.getByText('De chaque téléphone').click();
+  await owner.button('Créer la partie').click();
+  await owner.getByLabel('Ton pseudo').fill('Zoé');
+  await owner.button(/Entrer/).click();
+  await owner.button('Lancer la partie').click();
+  await owner.waitForFunction(() => window.yt?.state === 1);
+  const { id } = await yt(owner);
+  const track = base.find((l) => l.id === 'films-series').tracks.find((t) => t.videoId === id);
+  assert.equal(await owner.locator('.chips').textContent(), 'Titre');
+  await owner.getByLabel('Ta réponse').fill(track.title.split(' / ')[0]);
+  await owner.button('Envoyer').click();
+  await waitText(owner, track.title);
+}
+
+const results = await Promise.allSettled([hosted(), auto(), blocked(), ready()]);
 for (const [name, page] of pages) if (await page.evaluate(() => window.RELOADED)) errors.push(`${name}: lecteur rechargé en cours de partie`);
 // On ne laisse pas de listes d'essai derrière soi, surtout sur un vrai site.
 await Promise.all(listPages.map((page) => page.evaluate(async () => {
@@ -285,6 +315,6 @@ await Promise.all(listPages.map((page) => page.evaluate(async () => {
   for (const list of await (await fetch(base)).json()) await fetch(`${base}/${list.id}`, { method: 'DELETE' });
 }).catch(() => {})));
 await browser.close();
-['animée', 'sans animateur', 'son bloqué'].forEach((n, i) => console.log(results[i].status === 'fulfilled' ? `ok  partie ${n}` : `KO  partie ${n}\n${results[i].reason.stack}`));
+['animée', 'sans animateur', 'son bloqué', 'listes toutes prêtes'].forEach((n, i) => console.log(results[i].status === 'fulfilled' ? `ok  partie ${n}` : `KO  partie ${n}\n${results[i].reason.stack}`));
 if (errors.length) console.log('Erreurs de page :', errors);
 process.exit(errors.length || results.some((r) => r.status === 'rejected') ? 1 : 0);
