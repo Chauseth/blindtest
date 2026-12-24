@@ -142,6 +142,11 @@ legend { font-weight: 800; font-size: 1.2rem; padding: 0; margin-bottom: .6rem; 
 .lists a:hover { background: #fff0c4; }
 .lists b { overflow-wrap: anywhere; }
 .lists span { color: var(--soft); white-space: nowrap; }
+.ready { justify-items: start; display: grid; gap: .7rem; margin-top: 1.5rem; }
+.ready ul { list-style: none; margin: 0; padding: 0; width: 100%; }
+.ready li { display: flex; align-items: center; gap: .75rem; padding: .5rem .25rem; border-bottom: 2px solid var(--line); }
+.ready b { flex: 1; overflow-wrap: anywhere; }
+.ready li > span:not(.tag) { color: var(--soft); white-space: nowrap; }
 .group { justify-items: start; display: grid; gap: .7rem; margin-top: 1.5rem; }
 .group-code { font-weight: 800; font-size: 1.25rem; padding-right: .5rem; overflow-wrap: anywhere; }
 .saved { color: var(--soft); margin-left: auto; }

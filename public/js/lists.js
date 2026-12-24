@@ -22,9 +22,10 @@ export function Lists() {
   const [lists, setLists] = useState(null);
   const [error, setError] = useState('');
 
+  const load = () => api(`groups/${encodeURIComponent(group)}/lists`).then((l) => { setLists(l); setError(''); });
   useEffect(() => {
     setLists(null);
-    api(`groups/${encodeURIComponent(group)}/lists`).then((l) => { setLists(l); setError(''); }).catch((e) => { setLists([]); setError(e.message); });
+    load().catch((e) => { setLists([]); setError(e.message); });
   }, [group]);
 
   async function create() {
@@ -44,7 +45,8 @@ export function Lists() {
         ${lists.map((l) => html`<li key=${l.id}><${Link} to=${`/listes/${l.id}`}><b>${l.name}</b><span>${songs(l.count)}</span><//></li>`)}
       </ul>
       ${!lists.length && !error && html`<p>Aucune liste pour l’instant. Crée la première et colle tes liens YouTube dedans.</p>`}
-      <button class="btn main wide" onClick=${create}>Nouvelle liste</button>`}
+      <button class="btn main wide" onClick=${create}>Nouvelle liste</button>
+      <${ReadyLists} key=${group} group=${group} lists=${lists} onAdded=${() => load().catch((e) => setError(e.message))} />`}
     <section class="group">
       <h2>Préparer la musique à plusieurs</h2>
       <p>Envoie ce lien à tes amis : chacun crée sa propre liste avec ses goûts. Au moment de jouer, coche toutes les listes et l’appli les mélange.</p>
@@ -67,6 +69,37 @@ export function Lists() {
         </form>`}
     </section>
   </main>`;
+}
+
+/** Listes fournies avec l'appli. Les morceaux ne sont jamais montrés ici : celui qui les ajoute peut jouer aussi. */
+function ReadyLists({ group, lists, onAdded }) {
+  const [ready, setReady] = useState([]);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  useEffect(() => { fetch('/listes-de-base.json').then((r) => r.json()).then(setReady).catch(() => {}); }, []);
+  const idOf = (l) => `base-${l.id}`;
+  // Une liste déjà ajoutée n'est jamais réécrite : elle a pu être modifiée.
+  const missing = ready.filter((l) => !lists.some((x) => x.id === idOf(l)));
+
+  async function add(some) {
+    setBusy(true);
+    setError('');
+    try {
+      for (const l of some) await api(`groups/${encodeURIComponent(group)}/lists/${idOf(l)}`, { method: 'PUT', body: { name: l.name, tracks: l.tracks } });
+    } catch (e) { setError(e.message); }
+    await onAdded();
+    setBusy(false);
+  }
+
+  if (!ready.length) return null;
+  return html`<section class="ready">
+    <h2>Listes toutes prêtes</h2>
+    <p>Ajoute celles qui te plaisent. Pour jouer aussi sans connaître les réponses, ne les ouvre pas ensuite : coche-les directement en créant la partie.</p>
+    <ul>${ready.map((l) => html`<li key=${l.id}><b>${l.name}</b><span>${songs(l.tracks.length)}</span>
+      ${missing.includes(l) ? html`<button class="btn small" aria-label=${`Ajouter ${l.name}`} disabled=${busy} onClick=${() => add([l])}>Ajouter</button>` : html`<span class="tag ok">Ajoutée</span>`}</li>`)}</ul>
+    <p class="error" role="alert">${error}</p>
+    ${missing.length > 1 && html`<button class="btn" disabled=${busy} onClick=${() => add(missing)}>${busy ? 'Ajout en cours…' : 'Tout ajouter'}</button>`}
+  </section>`;
 }
 
 /** Transforme un texte collé en morceaux, en remplissant titre et artiste. */

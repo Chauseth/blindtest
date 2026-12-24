@@ -91,8 +91,8 @@ function Buzzer({ state, send }) {
   if (buzz) label = isMe ? 'À toi, réponds !' : `${buzz.name} répond`;
   else if (me.blocked) label = 'Raté ! Attends une autre erreur';
   else if (phase === 'playing') label = state.paused ? 'Pause' : 'Buzze dès que tu sais';
-  const { found, last } = state;
-  const missing = found.title && !found.artist ? 'Titre trouvé, il reste l’artiste' : found.artist && !found.title ? 'Artiste trouvé, il reste le titre' : '';
+  const { found, last, asks } = state;
+  const missing = found.title && !found.artist && asks?.artist !== false ? 'Titre trouvé, il reste l’artiste' : found.artist && !found.title && asks?.title !== false ? 'Artiste trouvé, il reste le titre' : '';
   return html`<p class="buzz-label" role="status">${label}</p>
     <button class=${`buzzer ${isMe ? 'mine' : ''}`} disabled=${!open} onPointerDown=${press} onClick=${press}><span>Buzz</span></button>
     <p class="wait">${missing || (last?.kind === 'wrong' && !buzz && !me.blocked && phase === 'playing' ? `Mauvaise réponse de ${last.name}` : `Morceau ${state.idx + 1}`)}</p>`;
@@ -110,12 +110,14 @@ function Write({ state, send, now }) {
   const got = state.race ? state.found : state.me.got;
   const first = useRef(reply?.id);
   const waiting = useNow(now, true) < state.startsAt;
-  const done = got.title && got.artist;
+  // Un morceau peut n'avoir qu'un titre ou qu'un artiste à trouver.
+  const { title = true, artist = true } = state.asks || {};
+  const done = (got.title || !title) && (got.artist || !artist);
   const fresh = reply && reply.id !== first.current && reply;
-  return html`<div class="chips"><span class=${got.title ? 'ok' : ''}>Titre${got.title && html` <small>${got.title}</small>`}</span><span class=${got.artist ? 'ok' : ''}>Artiste${got.artist && html` <small>${got.artist}</small>`}</span></div>
+  return html`<div class="chips">${title && html`<span class=${got.title ? 'ok' : ''}>Titre${got.title && html` <small>${got.title}</small>`}</span>`}${artist && html`<span class=${got.artist ? 'ok' : ''}>Artiste${got.artist && html` <small>${got.artist}</small>`}</span>`}</div>
     ${done ? html`<h2 class="lead">Tout trouvé !</h2>${fresh?.gained.length > 0 && html`<${Gain} reply=${fresh} />`}` : html`
     <form class="write" onSubmit=${(e) => { e.preventDefault(); if (text.trim() && !waiting && send({ t: 'answer', idx: state.idx, text })) setText(''); }}>
-      <input aria-label="Ta réponse" placeholder="Titre, artiste ou les deux" value=${text} maxlength="60" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="send" autofocus onInput=${(e) => setText(e.target.value)} />
+      <input aria-label="Ta réponse" placeholder=${title && artist ? 'Titre, artiste ou les deux' : title ? 'Titre, film ou série' : 'Artiste'} value=${text} maxlength="60" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="send" autofocus onInput=${(e) => setText(e.target.value)} />
       <button class="btn main" disabled=${waiting || state.paused || !text.trim()}>Envoyer</button>
     </form>
     <div class="reply" role="status" key=${reply?.id}>${fresh && (fresh.gained.length ? html`<${Gain} reply=${fresh} />` : fresh.late?.length ? 'Juste, mais quelqu’un a été plus rapide' : fresh.near?.length ? null : html`« ${fresh.text} » : non`)}

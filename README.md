@@ -5,6 +5,7 @@ Le blindtest entre amis : un code à 4 lettres, des équipes, un buzzer, et des 
 ## Jouer
 
 1. **Prépare une liste** dans « Mes listes de musiques » : colle des liens YouTube ou une playlist. Le titre et l'artiste se remplissent tout seuls. Vérifie-les, et choisis où démarre chaque extrait.
+   Des listes toutes prêtes, par thème, s'ajoutent en un clic depuis la même page.
    Pour jouer sans animateur, envoie le lien d'invitation de cette page à tes amis : chacun prépare sa liste. En créant la partie, coche-les toutes : l'appli pioche autant dans chacune.
 2. **Crée une partie** et choisis :
    - *Un animateur* : les joueurs buzzent, répondent à voix haute, et l'animateur donne les points.
@@ -45,6 +46,7 @@ npm run test:e2e   # parties complètes dans des navigateurs (Playwright requis,
 | `src/game.js` | Règles du jeu, sans réseau ni stockage |
 | `src/worker.js` | API, parties en temps réel et listes (Durable Objects) |
 | `public/js/` | Écrans joueur, animateur, télé et listes (Preact, sans étape de build) |
+| `public/listes-de-base.json` | Listes toutes prêtes |
 | `public/js/youtube.js` | Lecteur YouTube calé sur l'horloge du serveur |
 
 Limite connue : quand le son sort des téléphones, l'identifiant de la vidéo y est forcément envoyé. Un joueur qui fouille dans les outils du navigateur peut donc le retrouver.
