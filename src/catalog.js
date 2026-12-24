@@ -8,7 +8,9 @@ export function catalogue(base) {
   const anime = (...n) => pick('disney-dessins-animes', n);
   const dance = (...n) => pick('electro-soiree', n);
   const hits = (year, ...n) => pick('annees-' + year, n);
-  return [...base,
+  // Les ajouts récents indiquent eux-mêmes leurs sélections dans « themes » : aucun numéro à tenir à jour.
+  const tagged = (id) => base.flatMap((l) => l.tracks.filter((t) => t.themes?.includes(id)));
+  const selections = [
     { id: 'generiques', name: 'Génériques de notre enfance', tracks: anime(19,20,21,22,23,24,25,26,27,28,29) },
     { id: 'series', name: 'Séries et petits écrans', tracks: films(8,23,24,25,26,27,28) },
     { id: 'aventure', name: 'Cinéma • Grandes aventures', tracks: films(1,2,3,4,5,6,7,9,10,11,12,13,21,22) },
@@ -17,6 +19,7 @@ export function catalogue(base) {
     { id: 'francais', name: 'Pop française • 4 décennies', tracks: [...hits(80,16,17,18,19,20,22), ...hits(90,22,23,26,27,28,29), ...hits(2000,21,23,24,25,26,28), ...hits(2010,25,26,27,28,29,30)] },
     { id: 'dancefloor', name: 'Tubes de soirée', tracks: [...hits(80,1,2,7,8,9), ...hits(90,1,2,6,12), ...hits(2000,2,3,4,5,11,16,17), ...hits(2010,3,5,6,8,10), ...dance(1,7,15,16)] },
   ];
+  return [...base, ...selections.map((l) => ({ ...l, tracks: [...l.tracks, ...tagged(l.id)] }))];
 }
 
 export const catalog = catalogue(base).map((l) => ({ ...l, id: 'catalog-' + l.id }));

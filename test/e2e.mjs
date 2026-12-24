@@ -125,7 +125,7 @@ async function hosted() {
   await ana.button('Signaler l’extrait').click();
   await ana.button('Mauvais timing').click();
   await waitText(ana, '✓ Signalé');
-  await waitText(host,'Mauvais timing');
+  await host.locator('.reports-live').filter({ hasText: 'Mauvais timing' }).waitFor();
   assert.ok(await ana.button('Buzz').isEnabled());
   assert.ok(!(await tv.button('Signaler l’extrait').count()));
   // Pause puis reprise : le son doit revenir partout.

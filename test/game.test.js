@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { COUNTDOWN, drawRounds, suspend, cleanTracks, createGame, draw, join, mayControl, ownerAction, playerAction, tick, view } from '../src/game.js';
+import { catalogue } from '../src/catalog.js';
 import { formatTime, guessTrack, matchAnswer, parseLinks, parseTime } from '../public/js/text.js';
 
 const TRACKS = [
@@ -187,12 +188,14 @@ test('liens, temps et titres YouTube', () => {
 test('listes toutes prêtes : chaque morceau est valide, unique, et sa réponse est acceptée', async () => {
   const { readFile } = await import('node:fs/promises');
   const lists = JSON.parse(await readFile(new URL('../src/listes-de-base.json', import.meta.url)));
+  const themeIds = new Set(catalogue(lists).map((l) => l.id));
   const seen = new Set();
   for (const list of lists) {
     assert.match(list.id, /^[a-z0-9-]{1,30}$/);
     assert.equal(cleanTracks(list.tracks).length, list.tracks.length);
     for (const t of list.tracks) {
-      const { revision, ...track } = t;
+      const { revision, themes, ...track } = t;
+      if (themes) for (const id of themes) assert.ok(themeIds.has(id), `thème inconnu : ${id}`);
       if (revision !== undefined) assert.ok(Number.isInteger(revision) && revision > 0);
       assert.deepEqual(cleanTracks([track])[0], track);
       assert.ok(!seen.has(t.videoId), `doublon : ${t.title}`);
@@ -200,6 +203,16 @@ test('listes toutes prêtes : chaque morceau est valide, unique, et sa réponse 
       for (const part of t.title.split(' / ')) assert.equal(matchAnswer(part, t.title), 'exact', part);
       if (t.artist) assert.equal(matchAnswer(t.artist.split(/,|\s\/\s/)[0], t.artist, 'artist'), 'exact', t.artist);
     }
+  }
+});
+
+test('catalogue : chaque thème est bien fourni et sans doublon', async () => {
+  const { catalog } = await import('../src/catalog.js');
+  assert.equal(catalog.length, 18);
+  for (const list of catalog) {
+    assert.ok(list.tracks.length >= 40, `${list.name} : ${list.tracks.length}`);
+    assert.ok(list.tracks.length <= 300, list.name);
+    assert.equal(new Set(list.tracks.map((t) => t.videoId)).size, list.tracks.length, list.name);
   }
 });
 
