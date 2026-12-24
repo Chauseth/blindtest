@@ -10,10 +10,86 @@
   <link rel="icon" href="/icon.svg" type="image/svg+xml">
   <link rel="preload" href="/fonts/bricolage.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/style.css">
+  <style>
+    :root[data-theme] { --r:22px; --action:var(--sun); --action-ink:#15151d; }
+    :root[data-theme="backstage"] { --paper:#14141e; --card:#29283c; --ink:#f8f6ee; --soft:#bdbbd0; --line:#45435c; --sun:#d8fa65; --red:#d43d61; --bad:#ff9b9b; color-scheme:dark; }
+    :root[data-theme="disco"] { --paper:#402044; --card:#63334e; --ink:#fff1d5; --soft:#e6c6d4; --line:#92617d; --sun:#ffb54c; --red:#b83960; --bad:#ffb1ad; color-scheme:dark; }
+    :root[data-theme="neon"] { --paper:#100c26; --card:#27204d; --ink:#eee9ff; --soft:#bdb5df; --line:#51477b; --sun:#32e8ff; --red:#c329a5; --bad:#ff9ebc; color-scheme:dark; }
+    :root[data-theme="rock"] { --paper:#191919; --card:#343434; --ink:#ffffff; --soft:#c7c7c7; --line:#575757; --sun:#ff705f; --red:#bc3025; --bad:#ffaaa0; color-scheme:dark; }
+    :root[data-theme="studio"] { --paper:#f0f2f5; --card:#ffffff; --ink:#182139; --soft:#526078; --line:#cbd3df; --sun:#354edb; --red:#354edb; --action-ink:#fff; }
+    :root[data-theme="pop"] { --paper:#fff6e0; --card:#fffdf7; --ink:#252019; --soft:#665c4c; --line:#e9dcc0; --sun:#ffc83d; --red:#ee3a2c; }
+    .home { background:var(--paper); padding-bottom:6rem; }
+    .home h1 { letter-spacing:-.055em; }
+    .home nav { border-color:var(--line); }
+    .btn, input:not([type=radio],[type=checkbox],[type=range]), select, textarea { border-color:var(--line); border-radius:14px; }
+    .btn.main, .tv .btn.main { background:var(--action); color:var(--action-ink); border-color:transparent; }
+    .btn:hover, .btn.main:hover, .lists a:hover, .queue button:hover:enabled { background:var(--line); color:var(--ink); }
+    .choice.on, .invite, .near, .queue .now button { background:var(--action); color:var(--action-ink); }
+    .choice.on span, .tv .invite { color:var(--action-ink); }
+    .panel, .teams article { border:1px solid var(--line); }
+    .alert { color:#641b15; }
+    .tag.ok { color:#17452a; }
+    .btn.bad { background:#a92724; color:white; }
+    .player { background:var(--paper); }
+    .player > header { border-bottom-color:var(--line); border-top:6px solid var(--c,var(--sun)); }
+    .pick button, .judge, .teams article header, .buzzed { color:#1c1917; color-scheme:light; }
+    .scores li { background:var(--card); border-left:8px solid var(--c,var(--sun)); }
+    .timer { background:linear-gradient(var(--line),var(--line)) 0 / calc(var(--p,0)*100%) 100% no-repeat var(--card); }
+    .tv { background:var(--paper); color:var(--ink); }
+    .tv .veil { background:var(--paper); }
+    .tv .btn.quiet { color:var(--ink); }
+    .veil { background:var(--card); color:var(--ink); }
+    .disc-box.blocked .veil { background:var(--card); }
+    .yt { background:#111; }
+    .buzzer { background:#171720; }
+    .buzzer span { box-shadow:0 14px 0 #0008; }
+    .buzzer:active:enabled span,.buzzer.mine span { box-shadow:0 2px 0 #0008; }
+    #theme-picker { position:fixed; bottom:max(12px,env(safe-area-inset-bottom)); right:12px; z-index:8; }
+    #theme-picker summary { cursor:pointer; background:var(--card); color:var(--ink); border:1px solid var(--line); border-radius:30px; padding:10px 16px; box-shadow:0 4px 20px #0002; }
+    #theme-picker label { display:grid; gap:6px; background:var(--card); border:1px solid var(--line); border-radius:14px; padding:12px; margin-bottom:8px; }
+    #theme-picker[open] { display:flex; flex-direction:column-reverse; }
+    .page,.host,.player > main,.tv { padding-bottom:max(5rem,env(safe-area-inset-bottom)); }
+  </style>
+  <script>
+    (() => {
+      const themes=['backstage','disco','neon','pop','rock','studio'];
+      let theme='backstage';
+      try { const saved=localStorage.getItem('bt:theme'); if(themes.includes(saved)) theme=saved; } catch {}
+      document.documentElement.dataset.theme=theme;
+    })();
+  </script>
   <script type="module" src="/js/app.js"></script>
 </head>
 <body>
   <div id="app"></div>
+  <details id="theme-picker">
+    <summary>Thème</summary>
+    <label>Ambiance graphique
+      <select id="theme-select">
+        <option value="backstage">Backstage</option>
+        <option value="disco">Disco Fever</option>
+        <option value="neon">Neon Club</option>
+        <option value="pop">Pop Party</option>
+        <option value="rock">Rock Arena</option>
+        <option value="studio">Studio</option>
+      </select>
+    </label>
+  </details>
+  <script>
+    (() => {
+      const select=document.getElementById('theme-select');
+      const picker=document.getElementById('theme-picker');
+      select.value=document.documentElement.dataset.theme;
+      function updateMeta(){document.querySelector('meta[name="theme-color"]').content=getComputedStyle(document.documentElement).getPropertyValue('--paper').trim();}
+      updateMeta();
+      select.addEventListener('change',()=>{
+        document.documentElement.dataset.theme=select.value;
+        try { localStorage.setItem('bt:theme',select.value); } catch {}
+        updateMeta();
+        picker.open=false;
+      });
+    })();
+  </script>
   <noscript>Le blindtest a besoin de JavaScript pour fonctionner.</noscript>
 </body>
 </html>
