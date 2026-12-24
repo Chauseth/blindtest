@@ -20,6 +20,9 @@ export const cleanTrack = (t) => (t && VIDEO_ID.test(t.videoId) ? {
   title: clean(t.title, 120),
   artist: clean(t.artist, 120),
   start: int(t.start, 0, 36000, 0),
+  ...(int(t.end, 0, 36000, 0) > int(t.start, 0, 36000, 0) ? { end: int(t.end, 0, 36000, 0) } : {}),
+  ...(t.titleAliases ? { titleAliases: clean(t.titleAliases, 120) } : {}),
+  ...(t.artistAliases ? { artistAliases: clean(t.artistAliases, 120) } : {}),
 } : null);
 export const cleanTracks = (list) => (Array.isArray(list) ? list : []).slice(0, MAX_TRACKS).map(cleanTrack).filter(Boolean);
 
@@ -55,7 +58,31 @@ export function draw(lists, count, played = []) {
   return shuffle(out);
 }
 
-export function createGame({ code, ownerToken, mode, sound, tracks, teams, points, duration, race }) {
+// Les manches gardent le même salon et le même classement. Priorité aux
+// thèmes les plus contraints quand plusieurs listes partagent des vidéos.
+export function drawRounds(lists, rounds, played = []) {
+  const used = new Set();
+  const picks = [];
+  const order = rounds.map((r, i) => i).sort((a, b) =>
+    (lists[a].length - rounds[a].count) - (lists[b].length - rounds[b].count));
+  for (const i of order) {
+    picks[i] = draw([lists[i].filter((t) => !used.has(t.videoId))], rounds[i].count, played);
+    for (const t of picks[i]) used.add(t.videoId);
+  }
+  const tracks = [];
+  const plan = [];
+  for (const [i, batch] of picks.entries()) {
+    if (!batch.length) continue;
+    plan.push({ ...rounds[i], start: tracks.length, count: batch.length });
+    tracks.push(...batch);
+  }
+  return { tracks, plan };
+}
+
+const currentRound = (state) => state.plan?.findLast((r) => state.idx >= r.start);
+const multiplier = (state) => currentRound(state)?.rule === 'double' ? 2 : 1;
+
+export function createGame({ code, ownerToken, mode, sound, tracks, teams, points, duration, race, tolerance, plan, secretQueue }) {
   const state = {
     code,
     ownerToken,
@@ -64,6 +91,9 @@ export function createGame({ code, ownerToken, mode, sound, tracks, teams, point
     points: { title: int(points?.title, 0, 100, 1), artist: int(points?.artist, 0, 100, 1) },
     duration: int(duration, 10, 120, 30),
     race: !!race,
+    tolerance: ['strict', 'loose'].includes(tolerance) ? tolerance : 'normal',
+    plan: plan || [],
+    secretQueue: !!secretQueue,
     phase: 'lobby',
     tracks: cleanTracks(tracks),
     started: false,
@@ -118,18 +148,24 @@ function goTo(state, idx, now) {
     return;
   }
   state.idx = idx;
+  state.endsAt = null;
   state.started = true;
   state.buzz = null;
   state.blocked = null;
   state.found = {};
   state.answers = {};
+  state.claims = {};
+  for (const p of Object.values(state.players)) { delete p.attempts; delete p.reply; }
+  const round = currentRound(state);
+  if (round) state.race = round.rule === 'race';
   state.broken = [];
   state.left = null;
-  const pos = state.tracks[idx].start;
+  const { start: pos, end } = state.tracks[idx];
+  state.clipDuration = Math.min(round?.rule === 'sprint' ? 10 : state.duration, end ? end - pos : Infinity);
   if (state.mode === 'auto') {
     state.phase = 'playing';
     state.play = { pos, at: now + COUNTDOWN };
-    state.endsAt = now + COUNTDOWN + state.duration * 1000;
+    state.endsAt = now + COUNTDOWN + state.clipDuration * 1000;
   } else {
     state.phase = 'ready';
     state.play = { pos, at: null };
@@ -139,7 +175,11 @@ function goTo(state, idx, now) {
 function reveal(state, now) {
   state.phase = 'reveal';
   state.buzz = null;
-  if (state.mode === 'auto') state.endsAt = now + REVEAL;
+  state.endsAt = state.mode === 'auto' ? now + REVEAL : null;
+  if (state.tracks[state.idx]?.end) {
+    pause(state, now);
+    state.play.pos = Math.min(state.play.pos, state.tracks[state.idx].end);
+  }
 }
 
 function finish(state) {
@@ -151,6 +191,15 @@ function finish(state) {
 
 /** Échéance à venir en mode sans animateur. */
 export const nextDeadline = (state) => state.endsAt;
+
+// Une coupure conserve la position, les scores et la réponse éventuellement affichée.
+export function suspend(state, now) {
+  if (state.endsAt == null) return false;
+  if (state.mode === 'auto' && state.phase === 'playing') state.left = Math.max(1000, state.endsAt - Math.max(now, state.play.at));
+  pause(state, now);
+  state.endsAt = null;
+  return true;
+}
 
 export function tick(state, now) {
   if (state.endsAt === null || now < state.endsAt) return false;
@@ -176,10 +225,21 @@ export function join(state, { name, token }) {
 
 /** Applique l'action d'un joueur. Renvoie true si l'état a changé. */
 export function playerAction(state, player, msg, now, online = []) {
+  if (['answer', 'buzz'].includes(msg.t)) {
+    if (Object.keys(state.teams).length && !state.teams[player.teamId]) return false;
+    if (state.play.at === null || now < state.play.at || (state.endsAt !== null && now >= state.endsAt)) return false;
+  }
   switch (msg.t) {
+    case 'claim': {
+      if (state.mode !== 'auto' || state.phase !== 'reveal' || msg.idx !== state.idx ||
+          !player.attempts?.includes(msg.text) || state.claims?.[player.id] || (state.endsAt && now >= state.endsAt)) return false;
+      (state.claims ||= {})[player.id] = { text: msg.text, status: 'pending' };
+      suspend(state, now);
+      return true;
+    }
     case 'team': {
       if (state.phase !== 'lobby' && player.teamId) return false;
-      if (!state.teams[msg.teamId] || player.teamId === msg.teamId) return false;
+      if (!Object.hasOwn(state.teams, msg.teamId) || player.teamId === msg.teamId) return false;
       player.teamId = msg.teamId;
       return true;
     }
@@ -188,6 +248,7 @@ export function playerAction(state, player, msg, now, online = []) {
       const unit = unitOf(state, player);
       if (state.blocked === unit) return false;
       pause(state, now);
+      state.endsAt = null;
       state.phase = 'buzzed';
       state.buzz = { playerId: player.id, name: player.name, teamId: player.teamId };
       note(state, 'buzz', { name: player.name, playerId: player.id });
@@ -199,6 +260,7 @@ export function playerAction(state, player, msg, now, online = []) {
       const text = clean(msg.text, 60);
       if (!text) return false;
       const track = state.tracks[state.idx];
+      player.attempts = [...(player.attempts || []), text].slice(-10);
       const mine = unitOf(state, player);
       const got = (state.answers[mine] ||= {});
       const near = [];
@@ -206,34 +268,34 @@ export function playerAction(state, player, msg, now, online = []) {
       const late = [];
       for (const kind of ['title', 'artist']) {
         if (got[kind] || !track[kind]) continue;
-        const result = matchAnswer(text, track[kind], kind);
+        const result = matchAnswer(text, track[kind], kind, state.tolerance, track[kind + 'Aliases']);
         if (result === 'exact') {
           // « Seul le premier marque » : une réponse déjà trouvée ne rapporte plus rien.
           if (state.race && state.found[kind]) { late.push(kind); continue; }
           if (state.race) state.found[kind] = player.name;
           got[kind] = player.name;
-          give(state, player, state.points[kind]);
+          give(state, player, state.points[kind] * multiplier(state));
           gained.push(kind);
         } else if (result === 'close' && !(state.race && state.found[kind])) near.push(kind);
       }
       const complete = (u) => ['title', 'artist'].every((k) => !track[k] || (state.race ? state.found : state.answers[u])?.[k]);
       // Bonus : titre et artiste dans la même réponse, puis rapidité pour le premier qui a tout.
       const combo = gained.length === 2;
-      if (combo) give(state, player, 1);
+      if (combo) give(state, player, multiplier(state));
       let first = false;
       if (!state.race && gained.length && complete(mine) && !state.found.first) {
         state.found.first = player.name;
-        give(state, player, 1);
+        give(state, player, multiplier(state));
         first = true;
       }
-      const points = gained.reduce((n, k) => n + state.points[k], 0) + combo + first;
-      player.reply = { id: (player.reply?.id || 0) + 1, text, gained, late, near, points, combo, first };
-      const units = new Set(Object.values(state.players).filter((p) => online.includes(p.id)).map((p) => unitOf(state, p)));
+      const points = (gained.reduce((n, k) => n + state.points[k], 0) + combo + first) * multiplier(state);
+      player.reply = { id: (player.reply?.id || 0) + 1, text, gained, late, near, points, combo, first, bonus: multiplier(state) };
+      const units = new Set(Object.values(state.players).filter((p) => online.includes(p.id) && (!Object.keys(state.teams).length || state.teams[p.teamId])).map((p) => unitOf(state, p)));
       if (gained.length && [...units].every(complete)) reveal(state, now);
       return true;
     }
     case 'broken': {
-      if (state.mode !== 'auto' || state.sound !== 'phones') return false;
+      if (state.mode !== 'auto' || state.sound !== 'phones' || state.left !== null) return false;
       if (state.phase !== 'playing' || msg.idx !== state.idx || state.broken.includes(player.id)) return false;
       state.broken.push(player.id);
       if (state.broken.length * 2 >= Math.max(1, online.length)) skipBroken(state, now);
@@ -248,11 +310,15 @@ function skipBroken(state, now) {
   goTo(state, state.idx + 1, now);
 }
 
-/** Sans animateur, chaque joueur peut lancer, mettre en pause, reprendre et passer à la suite après la réponse. */
-export function mayControl(state, { owner, player }, msg) {
-  if (owner) return true;
-  if (!player || state.mode !== 'auto') return false;
-  return ['start', 'play', 'pause'].includes(msg.t) || (msg.t === 'next' && state.phase === 'reveal');
+export function mayControl(state, { owner }) {
+  return !!owner;
+}
+
+function scheduleClip(state) {
+  const end = state.tracks[state.idx]?.end;
+  if (state.mode === 'host' && state.phase === 'playing') {
+    state.endsAt = end && state.play.at !== null ? state.play.at + Math.max(0, end - state.play.pos) * 1000 : null;
+  }
 }
 
 /** Applique une commande de l'animateur (ou du créateur en mode sans animateur). */
@@ -261,13 +327,34 @@ export function ownerAction(state, msg, now, online = []) {
   const team = state.teams[msg.teamId];
   const auto = state.mode === 'auto';
   switch (msg.t) {
-    case 'start':
+    case 'review': {
+      const claim = state.claims?.[msg.playerId];
+      if (!auto || !player || state.phase !== 'reveal' || msg.idx !== state.idx || claim?.status !== 'pending') return false;
+      const got = (state.answers[unitOf(state, player)] ||= {});
+      const parts = ['title', 'artist'].filter((k) => msg.parts?.includes(k) && state.tracks[state.idx][k] && !got[k] && !(state.race && state.found[k]));
+      for (const k of parts) {
+        got[k] = player.name;
+        if (state.race) state.found[k] = player.name;
+        give(state, player, state.points[k] * multiplier(state));
+      }
+      claim.status = parts.length ? 'accepted' : 'rejected';
+      if (Object.values(state.claims).every((c) => c.status !== 'pending')) state.endsAt = now + REVEAL;
+      return true;
+    }
+    case 'start': {
       if (state.phase !== 'lobby' && state.phase !== 'finished') return false;
       if (auto && !state.tracks.length) return false;
       if (state.phase === 'finished') resetScores(state);
+      const teams = Object.keys(state.teams);
+      if (teams.length) {
+        const players = Object.values(state.players);
+        const size = (id) => players.filter((p) => p.teamId === id).length;
+        for (const p of players) if (!state.teams[p.teamId]) p.teamId = teams.reduce((a, b) => size(a) <= size(b) ? a : b);
+      }
       if (!state.tracks.length) state.phase = 'ready';
       else goTo(state, 0, now);
       return true;
+    }
     case 'lobby':
       finish(state);
       resetScores(state);
@@ -287,22 +374,26 @@ export function ownerAction(state, msg, now, online = []) {
       }
       if (!state.tracks[state.idx] || !['ready', 'playing', 'reveal'].includes(state.phase)) return false;
       if (state.phase === 'ready') state.phase = 'playing';
-      if (state.play.at === null) state.play.at = now;
+      if (state.play.at === null && !(state.phase === 'reveal' && state.tracks[state.idx]?.end)) state.play.at = now;
+      scheduleClip(state);
       return true;
     case 'pause':
-      if (state.play.at === null) return false;
+      if (state.play.at === null || (state.endsAt !== null && now >= state.endsAt)) return false;
       if (auto) {
         if (state.phase !== 'playing' || now < state.play.at) return false;
         state.left = Math.max(1000, state.endsAt - now);
         state.endsAt = null;
       }
       pause(state, now);
+      scheduleClip(state);
       return true;
     case 'seek':
       if (auto || !state.tracks[state.idx]) return false;
       state.play = { pos: Math.max(0, Number(msg.pos) || 0), at: state.play.at === null ? null : now };
+      scheduleClip(state);
       return true;
     case 'next':
+      if (state.phase === 'reveal' && Object.values(state.claims || {}).some((c) => c.status === 'pending')) return false;
       if (state.phase === 'lobby' || state.phase === 'finished') return false;
       goTo(state, state.idx + 1, now);
       return true;
@@ -325,7 +416,7 @@ export function ownerAction(state, msg, now, online = []) {
       const name = buzzer.name;
       if (msg.ok) {
         const parts = ['title', 'artist'].filter((k) => msg.parts?.includes(k) && !state.found[k]);
-        const amount = int(msg.points, 0, 1000, 0);
+        const amount = int(msg.points, 0, 1000, 0) * multiplier(state);
         for (const k of parts) state.found[k] = name;
         give(state, buzzer, amount);
         state.blocked = null;
@@ -340,6 +431,7 @@ export function ownerAction(state, msg, now, online = []) {
       state.buzz = null;
       state.play.at = now;
       state.phase = 'playing';
+      scheduleClip(state);
       const track = state.tracks[state.idx];
       if (msg.ok && (msg.done || ['title', 'artist'].every((k) => !track?.[k] || state.found[k]))) reveal(state, now);
       return true;
@@ -349,6 +441,7 @@ export function ownerAction(state, msg, now, online = []) {
       state.buzz = null;
       state.phase = 'playing';
       state.play.at = now;
+      scheduleClip(state);
       return true;
     case 'score': {
       const delta = int(msg.delta, -1000, 1000, 0);
@@ -358,12 +451,12 @@ export function ownerAction(state, msg, now, online = []) {
       return true;
     }
     case 'move':
-      if (!player) return false;
+      if (!player || (auto && state.phase !== 'lobby')) return false;
       player.teamId = team ? team.id : null;
       return true;
     case 'kick':
       if (!player) return false;
-      if (state.buzz?.playerId === player.id) { state.buzz = null; state.phase = 'playing'; state.play.at = now; }
+      if (state.buzz?.playerId === player.id) { state.buzz = null; state.phase = 'playing'; state.play.at = now; scheduleClip(state); }
       delete state.players[player.id];
       return true;
     case 'addTeam':
@@ -394,7 +487,7 @@ export function ownerAction(state, msg, now, online = []) {
       state.sound = msg.sound === 'phones' ? 'phones' : 'main';
       return true;
     case 'addTracks': {
-      if (auto) return false;
+      if (auto || state.plan?.length) return false;
       const added = cleanTracks(msg.tracks).slice(0, MAX_TRACKS - state.tracks.length);
       if (!added.length) return false;
       state.tracks.push(...added);
@@ -422,11 +515,11 @@ function resetScores(state) {
  * ou après la révélation, et l'identifiant YouTube qu'aux appareils qui jouent le son.
  */
 export function view(state, { role, owner = false, playerId = null }, online = []) {
-  const host = state.mode === 'host' && role === 'host';
+  const host = state.mode === 'host' && role === 'host' && owner;
   const track = state.tracks[state.idx] || null;
   const revealed = state.phase === 'reveal';
   const hears = host
-    || (role === 'player' && state.sound === 'phones')
+    || (role === 'player' && state.players[playerId] && state.sound === 'phones')
     || (role === 'tv' && owner && state.mode === 'auto' && state.sound === 'main');
   const me = state.players[playerId];
   const mine = me && unitOf(state, me);
@@ -435,7 +528,10 @@ export function view(state, { role, owner = false, playerId = null }, online = [
     mode: state.mode,
     sound: state.sound,
     points: state.points,
-    duration: state.duration,
+    duration: state.clipDuration || state.duration,
+    round: currentRound(state) ? { ...currentRound(state), number: state.plan.indexOf(currentRound(state)) + 1, total: state.plan.length } : null,
+    plan: state.phase === 'lobby' ? state.plan : undefined,
+    claims: revealed && owner ? state.claims : undefined,
     race: !!state.race,
     phase: state.phase,
     idx: state.idx,
@@ -446,7 +542,9 @@ export function view(state, { role, owner = false, playerId = null }, online = [
     paused: state.left !== null || (state.phase === 'playing' && state.play.at === null),
     left: state.left,
     track: track && (host || revealed) ? track : null,
-    tracks: host ? state.tracks : null,
+    tracks: host ? (state.secretQueue
+      ? state.tracks.map((t, i) => i === state.idx ? t : { title: 'Morceau ' + (i + 1) })
+      : state.tracks) : null,
     players: Object.values(state.players).map(({ id, name, teamId, score }) => ({ id, name, teamId, score, online: online.includes(id) })),
     teams: Object.values(state.teams),
     buzz: state.buzz,
@@ -457,6 +555,6 @@ export function view(state, { role, owner = false, playerId = null }, online = [
     answered: revealed || state.phase === 'playing' ? Object.fromEntries(Object.entries(state.answers).map(([u, a]) => [u, { title: !!a.title, artist: !!a.artist }])) : {},
     last: state.last,
     owner,
-    me: me ? { id: me.id, name: me.name, teamId: me.teamId, unit: mine, blocked: state.blocked === mine, reply: me.reply || null, got: state.answers[mine] || {} } : null,
+    me: me ? { attempts: revealed ? me.attempts : undefined, claim: revealed ? state.claims?.[me.id] : undefined, id: me.id, name: me.name, teamId: me.teamId, unit: mine, blocked: state.blocked === mine, reply: me.reply || null, got: state.answers[mine] || {} } : null,
   };
 }

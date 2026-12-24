@@ -323,3 +323,53 @@ input.edit.title { font-size: 1.5rem; font-weight: 800; font-stretch: 85%; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+/* Préparation de la soirée et bibliothèque */
+.formats, .library-tools { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .6rem; }
+.library-tools { grid-template-columns: minmax(0, 1fr) minmax(8rem, 35%); }
+.page > *, .stack > *, .round-card > *, .collection > *, .tracks li, .library-tools > *, .formats > * { min-width: 0; }
+.steps { display: flex; gap: .4rem; }
+.steps button {
+  flex: 1; background: none; border: 0; border-top: 4px solid var(--line); padding: .6rem 0;
+  color: var(--soft); font-size: clamp(.8rem, 3.6vw, 1rem); min-height: 44px;
+}
+.steps button:not(:disabled) { border-color: var(--action); color: var(--ink); }
+.steps [aria-current] { font-weight: 800; }
+.setup select, .round-card input { margin-top: .25rem; }
+.setup .stack { gap: 1.15rem; }
+.setup .choices { gap: .5rem; }
+.setup .picklist { max-height: 35dvh; overflow-y: auto; }
+.setup summary, .review summary, .variants summary { padding: .65rem 0; font-weight: 700; cursor: pointer; }
+.setup .stepper { min-height: 48px; }
+.round-card, .collection {
+  display: grid; gap: .75rem; background: var(--card); padding: 1rem; border: 1px solid var(--line);
+  border-radius: var(--r); overflow-wrap: anywhere;
+}
+.collection { background: transparent; }
+.collection h2 small { margin-left: .4em; color: var(--soft); font-size: .85em; }
+.collection.ready { margin-top: 0; border-top: 4px solid var(--action); background: var(--card); }
+.collection.ready .lists a { flex: 1; min-width: 0; padding: .4rem 0; border: 0; display: grid; gap: .1rem; }
+.collection.ready small, .quality { color: var(--soft); }
+.collection .lists:empty, .review:empty { display: none; }
+.collection .btn { padding-inline: .7rem; }
+.file { position: relative; overflow: hidden; }
+.file input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+.file:focus-within { outline: 2px solid var(--ink); }
+.grip { display: grid; justify-items: center; cursor: grab; }
+.variants, .quality { margin-left: 2.6rem; font-size: .95rem; }
+.quality { margin-top: .55rem; overflow-wrap: anywhere; }
+.review { display: grid; gap: .5rem; overflow-wrap: anywhere; }
+.programme { display: grid; padding: .6rem .9rem; border-left: 4px solid var(--action); overflow-wrap: anywhere; }
+.programme small { font-weight: 700; color: var(--soft); }
+.offline { color: #20181c; }
+@media (max-width: 520px) {
+  .library-tools { grid-template-columns: minmax(0, 1fr); }
+  .round-card, .collection { padding: .75rem; }
+  .collection.ready li { gap: .5rem; padding-inline: 0; }
+  .collection.ready li > span:not(.tag) { font-size: .85rem; }
+  .setup .choices { grid-template-columns: 1fr; }
+  .setup .choice { padding: .8rem; }
+  .round-card h2 { font-size: 1.1rem; }
+  .formats .btn { padding-inline: .4rem; }
+  .programme { font-size: .95rem; }
+}

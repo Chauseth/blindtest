@@ -118,16 +118,19 @@ function targets(value, kind) {
 }
 
 /** 'exact' si la proposition contient la bonne réponse (fautes tolérées), 'close' si elle s'en approche, sinon null. */
-export function matchAnswer(guess, expected, kind = 'title') {
+export function matchAnswer(guess, expected, kind = 'title', tolerance = 'normal', aliases = '') {
   const all = normalize(guess).split(' ').filter(Boolean);
   const useful = all.filter((w) => !SMALL.has(w));
   const words = useful.length ? useful : all;
   if (!words.length) return null;
   let best = null;
-  for (const target of targets(expected, kind)) {
+  const options = [expected, ...aliases.split(/[;\n]/).filter(Boolean)];
+  for (const target of options.flatMap((option) => targets(option, kind))) {
     const joined = target.replace(/ /g, '');
     const n = target.split(' ').length;
-    const allowed = joined.length <= 3 ? 0 : joined.length <= 6 ? 1 : Math.floor(joined.length * 0.2);
+    const normal = joined.length <= 3 ? 0 : joined.length <= 6 ? 1 : Math.floor(joined.length * 0.2);
+    const allowed = tolerance === 'strict' ? 0
+      : tolerance === 'loose' && joined.length >= 7 ? Math.floor(joined.length * 0.3) : normal;
     const near = joined.length <= 3 ? 0 : Math.floor(joined.length * 0.4);
     for (let size = Math.max(1, n - 1); size <= n + 1; size++) {
       for (let i = 0; i + size <= words.length; i++) {

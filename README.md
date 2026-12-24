@@ -4,23 +4,17 @@ Le blindtest entre amis : un code à 4 lettres, des équipes, un buzzer, et des 
 
 ## Jouer
 
-1. **Prépare une liste** dans « Mes listes de musiques » : colle des liens YouTube ou une playlist. Le titre et l'artiste se remplissent tout seuls. Vérifie-les, et choisis où démarre chaque extrait.
-   Des listes toutes prêtes, par thème, s'ajoutent en un clic depuis la même page.
-   Pour jouer sans animateur, envoie le lien d'invitation de cette page à tes amis : chacun prépare sa liste. En créant la partie, coche-les toutes : l'appli pioche autant dans chacune.
-2. **Crée une partie** et choisis :
-   - *Un animateur* : les joueurs buzzent, répondent à voix haute, et l'animateur donne les points.
-   - *Personne* : chacun écrit sa réponse, l'appli corrige (fautes de frappe tolérées) et enchaîne les morceaux. Au choix, tous ceux qui trouvent marquent, ou seulement le premier. Bonus : 1 point si titre et artiste sont donnés dans la même réponse, 1 point au premier qui a tout trouvé.
-   - Le son sort de l'appareil principal, ou de chaque téléphone si vous jouez à distance.
-3. **Les amis rejoignent** avec le QR code ou le code de la partie, et choisissent leur équipe.
+1. **Partie rapide** permet de choisir un thème, le nombre de morceaux et les équipes. La correction est automatique.
+2. **Partie personnalisée** permet de jouer au buzzer avec un animateur ou de saisir les réponses sur son téléphone. Choisis l’écran commun ou les téléphones pour diffuser le son.
+3. **Mode Soirée** enchaîne de deux à dix manches avec des thèmes et des règles différents. Le code, le mode d’animation et le classement restent les mêmes. Une vidéo ne revient pas deux fois dans la soirée. Deux sélections qui se recoupent peuvent raccourcir une manche.
+4. **Mes listes** regroupe les créations du groupe. Les personnes qui connaissent le code du groupe peuvent les consulter et les modifier. Le catalogue intégré est séparé. Seuls les thèmes et leurs tailles sont affichés, y compris pour les anciennes copies intégrées.
+5. Les amis rejoignent avec le QR code ou le code à quatre lettres. Les joueurs sans équipe sont répartis au départ. En cours de jeu, les nouveaux arrivants doivent choisir une équipe.
 
-L'animateur peut ouvrir « l'écran télé » pour afficher les scores en grand.
+En mode automatique, seul le créateur pilote la partie. Les joueurs peuvent contester une de leurs dix dernières propositions pendant la révélation. Le créateur peut accorder les points manquants, sans bonus. Ces propositions sont effacées au changement de morceau.
 
-Bon à savoir :
+Les variantes de réponse sont séparées par un point-virgule dans l’éditeur. Pour les fichiers CSV, utilise le modèle produit par l’export. La fin de l’extrait limite la durée du morceau. Le contrôle des vidéos utilise les métadonnées et ne garantit pas la lecture sur chaque appareil.
 
-- Une mauvaise réponse bloque l'équipe jusqu'à ce qu'une autre se trompe, ou jusqu'au morceau suivant.
-- Les listes sont rangées sous un **code de groupe**. Quiconque connaît ce code peut les voir et les modifier.
-- Une partie survit aux coupures et aux rechargements de page. Elle est effacée après 24 h sans activité.
-- Raccourcis de l'animateur : espace pour lecture ou pause, flèche droite pour le morceau suivant.
+Les parties sont conservées pendant 24 heures après la dernière activité. Si tous les joueurs se déconnectent, le créateur peut reprendre au retour. Raccourcis de l’animateur : espace pour lecture ou pause, flèche droite pour le morceau suivant.
 
 ## Mettre en ligne (gratuit)
 
@@ -46,7 +40,7 @@ npm run test:e2e   # parties complètes dans des navigateurs (Playwright requis,
 | `src/game.js` | Règles du jeu, sans réseau ni stockage |
 | `src/worker.js` | API, parties en temps réel et listes (Durable Objects) |
 | `public/js/` | Écrans joueur, animateur, télé et listes (Preact, sans étape de build) |
-| `public/listes-de-base.json` | Listes toutes prêtes |
+| `src/listes-de-base.json` | Sélections intégrées, côté serveur |
 | `public/js/youtube.js` | Lecteur YouTube calé sur l'horloge du serveur |
 
 Limite connue : quand le son sort des téléphones, l'identifiant de la vidéo y est forcément envoyé. Un joueur qui fouille dans les outils du navigateur peut donc le retrouver.

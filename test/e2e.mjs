@@ -1,5 +1,6 @@
 // Parties complètes dans de vrais navigateurs, avec un faux lecteur YouTube.
 // Lancer d'abord « npm run dev », puis « npm run test:e2e » (Playwright doit être installé).
+import { catalogue } from '../src/catalog.js';
 import { createRequire } from 'node:module';
 import { mkdirSync, readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
@@ -97,9 +98,12 @@ async function hosted() {
   await makeList(host, 'liste');
   await host.goto(`${BASE}/creer`);
   await host.getByText('De chaque téléphone').click();
+  await host.button('Continuer').click();
   await host.getByLabel(/Soirée de Noël/).check();
   await host.getByText('Mélanger les morceaux').click();
   await host.shot('creer');
+  await host.button('Continuer').click();
+  await host.button('Continuer').click();
   await host.button('Créer la partie').click();
   await host.waitForURL('**/animer/*');
   const code = host.url().split('/').pop();
@@ -178,13 +182,15 @@ async function auto() {
   await friend.getByLabel('Artiste à trouver').first().waitFor();
   await waitText(friend, 'Enregistré');
   await screen.button('Jouer cette liste').click();
+  await screen.getByText('Personne', { exact: true }).click();
+  await screen.button('Continuer').click();
   await screen.getByLabel(/Liste de Léa/).check();
   await waitText(screen, 'Il y en a 4 en tout');
   await screen.shot('creer-melange');
-  await screen.getByText('Personne', { exact: true }).click();
-  await screen.button('Moins, Équipes').click();
-  await screen.button('Moins, Équipes').click();
+  await screen.button('Continuer').click();
+  await screen.button('Chacun pour soi').click();
   for (let i = 0; i < 4; i++) await screen.button('Moins, Durée de l’extrait').click();
+  await screen.button('Continuer').click();
   await screen.button('Créer la partie').click();
   await screen.waitForURL('**/ecran/*');
   const code = screen.url().split('/').pop();
@@ -193,7 +199,7 @@ async function auto() {
   await waitText(screen, 'Bob');
   await screen.shot('auto-salle');
   await ana.shot('auto-joueur-salle');
-  await bob.button('Lancer la partie').click();
+  await screen.button('Lancer la partie').click();
   await ana.locator('.countdown').first().waitFor();
   await ana.locator('.timer').waitFor();
   await screen.waitForFunction(() => window.yt?.state === 1);
@@ -216,12 +222,12 @@ async function auto() {
   await waitText(screen, 'Morceau 2 sur 4');
   await screen.locator('.timer').waitFor();
   await screen.button('Pause').click();
-  // Un joueur reprend puis remet en pause : la musique suit sur l'écran.
-  await ana.button('Reprendre').click();
+  assert.equal(await ana.button('Reprendre').count(), 0);
+  await screen.button('Reprendre').click();
   await screen.waitForFunction(() => window.yt.state === 1);
-  await ana.button('Pause').click();
+  await screen.button('Pause').click();
   await screen.waitForFunction(() => window.yt.state === 2);
-  await bob.button('Reprendre').click();
+  await screen.button('Reprendre').click();
   // Le son passe sur les téléphones en cours de partie.
   await screen.getByLabel('Jouer la musique sur les téléphones').check();
   await bob.waitForFunction(() => window.yt?.state === 1);
@@ -242,8 +248,11 @@ async function blocked() {
   await owner.button('Jouer cette liste').click();
   await owner.getByText('Personne', { exact: true }).click();
   await owner.getByText('De chaque téléphone').click();
+  await owner.button('Continuer').click();
+  await owner.button('Continuer').click();
   await owner.getByText('Seulement le premier').click();
   await owner.shot('creer-premier');
+  await owner.button('Continuer').click();
   await owner.button('Créer la partie').click();
   await owner.getByLabel('Ton pseudo').fill('Dan');
   await owner.button(/Entrer/).click();
@@ -279,20 +288,19 @@ async function blocked() {
 
 /** Les listes toutes prêtes s'ajoutent sans montrer les morceaux, et une musique de film n'a qu'un titre à trouver. */
 async function ready() {
-  const base = JSON.parse(readFileSync(new URL('../public/listes-de-base.json', import.meta.url)));
+  const base = JSON.parse(readFileSync(new URL('../src/listes-de-base.json', import.meta.url)));
   const owner = await phone('listes');
   listPages.push(owner);
   await owner.goto(`${BASE}/listes`);
-  await owner.button('Ajouter Films et séries').click();
-  await waitText(owner, 'Ajoutée');
+  await owner.getByRole('link',{ name: 'Jouer Films et séries' }).waitFor();
   await owner.shot('listes-pretes');
-  await owner.button('Tout ajouter').click();
-  await owner.waitForFunction((n) => document.querySelectorAll('.ready .tag').length === n && document.querySelectorAll('.lists li').length === n, base.length);
+  assert.equal(await owner.locator('.ready li').count(), catalogue(base).length);
+  assert.equal(await owner.locator('.lists li').count(), 0);
   const page = await owner.content();
   for (const t of base[0].tracks) assert.ok(!page.includes(t.artist), 'aucun morceau affiché');
   const wide = await owner.evaluate(() => document.documentElement.scrollWidth);
   assert.ok(wide <= 390, `débordement listes ${wide}`);
-  await owner.goto(`${BASE}/creer?mode=auto&liste=base-films-series`);
+  await owner.getByRole('link',{ name: 'Jouer Films et séries' }).click();
   await owner.getByText('De chaque téléphone').click();
   await owner.button('Créer la partie').click();
   await owner.getByLabel('Ton pseudo').fill('Zoé');
@@ -312,7 +320,7 @@ for (const [name, page] of pages) if (await page.evaluate(() => window.RELOADED)
 // On ne laisse pas de listes d'essai derrière soi, surtout sur un vrai site.
 await Promise.all(listPages.map((page) => page.evaluate(async () => {
   const base = `/api/groups/${localStorage.getItem('bt:group')}/lists`;
-  for (const list of await (await fetch(base)).json()) await fetch(`${base}/${list.id}`, { method: 'DELETE' });
+  for (const list of await (await fetch(base)).json()) await fetch(`${base}/${list.id}?version=${list.updated}`, { method: 'DELETE' });
 }).catch(() => {})));
 await browser.close();
 ['animée', 'sans animateur', 'son bloqué', 'listes toutes prêtes'].forEach((n, i) => console.log(results[i].status === 'fulfilled' ? `ok  partie ${n}` : `KO  partie ${n}\n${results[i].reason.stack}`));

@@ -1,5 +1,8 @@
 import { DurableObject } from 'cloudflare:workers';
-import { clean, cleanTracks, createGame, draw, int, join, mayControl, nextDeadline, ownerAction, playerAction, tick, view } from './game.js';
+import { clean, cleanTracks, createGame, draw, drawRounds, suspend, int, join, mayControl, nextDeadline, ownerAction, playerAction, tick, view } from './game.js';
+
+import { catalog, summary } from './catalog.js';
+import { isBase } from '../public/js/catalog.js';
 
 const LETTERS = 'BCDFGHJKLMNPQRSTVWXZ';
 const ROOM_TTL = 24 * 3600 * 1000;
@@ -29,6 +32,9 @@ export default {
     const origin = request.headers.get('Origin');
     if (origin && new URL(origin).host !== url.host) return fail('Origine refusée.', 403);
 
+    if (path[0] === 'catalog' && method === 'GET') {
+      return json(summary);
+    }
     if (path[0] === 'rooms' && path.length === 1 && method === 'POST') return createRoom(await body(request), env);
 
     if (path[0] === 'rooms' && path[1]) {
@@ -45,7 +51,12 @@ export default {
       if (!key) return fail('Le code de groupe doit faire au moins 6 caractères.');
       const group = env.GROUPS.get(env.GROUPS.idFromName(key));
       const id = path[3];
-      if (method === 'GET' && !id) return json(await group.lists());
+      if (method === 'GET' && !id) return json((await group.lists()).filter((l) => !isBase(l)));
+      if (id && isBase({ id })) return fail('Les morceaux du catalogue restent secrets.', 403);
+      if (method === 'POST' && id && path[4] === 'move') {
+        const data = await body(request);
+        return (await group.move(id, data)) ? json({ ok: true }) : fail('Déplacement impossible. Vérifie les doublons, la place ou la version de ta liste.', 409);
+      }
       if (id && !/^[\w-]{1,40}$/.test(id)) return fail('Liste invalide.');
       if (method === 'GET') {
         const list = await group.get(id);
@@ -54,9 +65,14 @@ export default {
       if (method === 'PUT' && id) {
         const data = await body(request);
         if (!data) return fail('Liste illisible.');
-        return (await group.save(id, data)) ? json({ ok: true }) : fail('Nombre maximum de listes atteint.');
+        if (!Array.isArray(data.tracks) || data.tracks.length > 300) return fail('Maximum de 300 morceaux par liste.');
+        const result = await group.save(id, data);
+        return result.conflict ? fail('La liste a changé sur un autre appareil.', 409)
+          : result.updated ? json(result) : fail('Nombre maximum de listes atteint.');
       }
-      if (method === 'DELETE' && id) { await group.remove(id); return json({ ok: true }); }
+      if (method === 'DELETE' && id) {
+        return await group.remove(id, Number(url.searchParams.get('version'))) ? json({ ok: true }) : fail('La liste a changé. Recharge-la avant de la supprimer.', 409);
+      }
     }
 
     return fail('Introuvable.', 404);
@@ -65,28 +81,34 @@ export default {
 
 async function createRoom(data, env) {
   if (!data) return fail('Demande illisible.');
-  let lists = [];
-  // « listId » : pages restées ouvertes depuis la version à une seule liste.
-  const asked = Array.isArray(data.listIds) ? data.listIds : [data.listId].filter(Boolean);
-  const ids = [...new Set(asked.map(String))].slice(0, 100);
-  if (ids.length) {
-    const key = groupKey(data.group);
-    const found = key ? await env.GROUPS.get(env.GROUPS.idFromName(key)).many(ids) : [];
-    if (found.length !== ids.length) return fail('Une des listes n’existe plus. Recharge la page.', 404);
-    lists = found.map((l) => l.tracks);
-  }
-  if (data.mode === 'auto') {
-    lists = lists.map((tracks) => tracks.filter((t) => t.title || t.artist));
-    if (!lists.flat().length) return fail('Sans animateur, il faut une liste avec au moins un titre ou un artiste rempli.');
-  }
+  const rounds = Array.isArray(data.rounds) ? data.rounds : null;
+  if (rounds && (rounds.length < 2 || rounds.length > 10)) return fail('Choisis de 2 à 10 manches.');
+  const asked = rounds ? rounds.map((r) => r?.id) : Array.isArray(data.listIds) ? data.listIds : [data.listId].filter(Boolean);
+  const ids = [...new Set(asked.map(String))];
+  if (asked.some((id) => typeof id !== 'string') || ids.length > 120 || ids.some((id) => !/^[\w-]{1,40}$/.test(id))) return fail('Sélection invalide.');
+  const key = groupKey(data.group);
+  const privateIds = ids.filter((id) => !id.startsWith('catalog-'));
+  const found = key && privateIds.length ? await env.GROUPS.get(env.GROUPS.idFromName(key)).many(privateIds) : [];
+  if (privateIds.length < ids.length) found.push(...catalog);
+  const sources = new Map(found.map((l) => [l.id, l]));
+  if (ids.some((id) => !sources.has(id))) return fail('Une liste a disparu. Recharge la page.', 404);
+  const secretQueue = ids.some((id) => isBase({ id }));
+  const lists = (rounds ? asked : ids).map((id) => sources.get(id).tracks.filter((t) => data.mode !== 'auto' || t.title || t.artist));
+  if (data.mode === 'auto' && !lists.some((l) => l.length)) return fail('Choisis une liste avec des réponses.');
   const count = int(data.count, 1, 300, 300);
-  const tracks = data.random ? draw(lists, count) : lists.flat();
-  const pool = data.random ? { lists, count } : null;
+  const config = rounds?.map((r) => ({
+    name: sources.get(r.id).name, count: int(r.count, 1, 30, 5),
+    rule: (data.mode === 'auto' ? ['sprint', 'race', 'double'] : ['double']).includes(r.rule) ? r.rule : 'classic',
+  }));
+  const evening = config && drawRounds(lists, config);
+  if (evening && evening.plan.length !== config.length) return fail('Une manche est vide après retrait des doublons. Change de thème ou réduis le nombre de morceaux.');
+  const tracks = evening ? evening.tracks : data.random ? draw(lists, count) : lists.flat();
+  const pool = data.random || rounds ? { lists, count, rounds: config || null } : null;
   for (let i = 0; i < 20; i++) {
     const code = Array.from(crypto.getRandomValues(new Uint8Array(4)), (n) => LETTERS[n % LETTERS.length]).join('');
     const ownerToken = crypto.randomUUID();
     const room = env.ROOMS.get(env.ROOMS.idFromName(code));
-    if (await room.create({ ...data, tracks, code, ownerToken }, pool)) return json({ code, ownerToken });
+    if (await room.create({ ...data, secretQueue, plan: evening?.plan, tracks, code, ownerToken }, pool)) return json({ code, ownerToken });
   }
   return fail('Impossible de créer la partie, réessaie.', 503);
 }
@@ -105,15 +127,41 @@ export class Group extends DurableObject {
   async many(ids) { return (await Promise.all(ids.map((id) => this.get(id)))).filter(Boolean); }
 
   async save(id, data) {
-    const exists = await this.ctx.storage.get(`list:${id}`);
-    if (!exists && (await this.ctx.storage.list({ prefix: 'list:' })).size >= 100) return false;
-    await this.ctx.storage.put(`list:${id}`, {
-      id, name: clean(data.name, 60) || 'Sans nom', tracks: cleanTracks(data.tracks), updated: Date.now(),
+    return this.ctx.storage.transaction(async (tx) => {
+      const key = 'list:' + id;
+      const prev = await tx.get(key);
+      if ((prev?.updated ?? null) !== (data.version ?? null)) return { conflict: true };
+      if (!prev && (await tx.list({ prefix: 'list:' })).size >= 100) return {};
+      const updated = Math.max(Date.now(), (prev?.updated || 0) + 1);
+      await tx.put(key, { id, name: clean(data.name, 60) || 'Sans nom', tracks: cleanTracks(data.tracks), updated });
+      return { ok: true, updated };
     });
-    return true;
   }
 
-  async remove(id) { await this.ctx.storage.delete(`list:${id}`); }
+  async move(id, data) {
+    if (typeof data?.to !== 'string' || isBase({ id: data.to }) || data.to === id || !Array.isArray(data.ids)) return false;
+    return this.ctx.storage.transaction(async (tx) => {
+      const from = await tx.get('list:' + id);
+      const to = await tx.get('list:' + data.to);
+      if (!from || !to || from.updated !== data.version) return false;
+      const moved = from.tracks.filter((t) => data.ids.includes(t.videoId));
+      if (!moved.length || moved.length + to.tracks.length > 300 || to.tracks.some((t) => data.ids.includes(t.videoId))) return false;
+      to.tracks.push(...moved);
+      from.tracks = from.tracks.filter((t) => !data.ids.includes(t.videoId));
+      for (const list of [from, to]) {
+        list.updated = Math.max(Date.now(), list.updated + 1);
+        await tx.put('list:' + list.id, list);
+      }
+      return true;
+    });
+  }
+
+  async remove(id, version) {
+    return this.ctx.storage.transaction(async (tx) => {
+      if ((await tx.get('list:' + id))?.updated !== version) return false;
+      return tx.delete('list:' + id);
+    });
+  }
 }
 
 /** Une partie : l'état est enregistré à chaque action, donc il survit aux coupures. */
@@ -133,8 +181,8 @@ export class Room extends DurableObject {
   }
 
   /** Les listes complètes servent aux parties suivantes. Une clé par liste, à cause de la taille maximale d'une valeur. */
-  async savePool({ lists, count }) {
-    await this.ctx.storage.put('pool', { size: lists.length, count, played: [] });
+  async savePool({ lists, count, rounds }) {
+    await this.ctx.storage.put('pool', { size: lists.length, count, rounds, played: [] });
     for (let i = 0; i < lists.length; i++) await this.ctx.storage.put(`pool:${i}`, lists[i]);
   }
 
@@ -147,20 +195,29 @@ export class Room extends DurableObject {
     const known = new Set(lists.flat().map((t) => t.videoId));
     // Tout a été joué : on repart de zéro.
     const left = [...known].filter((id) => !played.includes(id)).length;
-    this.game.tracks = draw(lists, pool.count, played);
+    if (pool.rounds) {
+      const { tracks, plan } = drawRounds(lists, pool.rounds, played);
+      if (plan.length === pool.rounds.length) Object.assign(this.game, { tracks, plan });
+    } else this.game.tracks = draw(lists, pool.count, played);
     await this.ctx.storage.put('pool', { ...pool, played: left ? played : [] });
   }
 
   async info() { return this.game && { code: this.game.code, mode: this.game.mode, phase: this.game.phase }; }
 
   async save() {
+    this.game.expires = Date.now() + ROOM_TTL;
     await this.ctx.storage.put('game', this.game);
-    await this.ctx.storage.setAlarm(nextDeadline(this.game) ?? Date.now() + ROOM_TTL);
+    await this.ctx.storage.setAlarm(nextDeadline(this.game) ?? this.game.expires);
   }
 
   async alarm() {
     if (!this.game) return;
     const deadline = nextDeadline(this.game);
+    // Une ancienne alarme déjà en file peut arriver juste après une pause.
+    if (Date.now() < (deadline ?? this.game.expires ?? 0)) {
+      await this.ctx.storage.setAlarm(deadline ?? this.game.expires);
+      return;
+    }
     if (deadline === null) {
       for (const ws of this.ctx.getWebSockets()) ws.close(4004, 'expired');
       this.game = null;
@@ -168,9 +225,10 @@ export class Room extends DurableObject {
       return;
     }
     // Plus personne de connecté : on fige la partie au lieu de dérouler la liste dans le vide.
-    if (!this.ctx.getWebSockets().length) {
-      ownerAction(this.game, { t: 'finish' }, Date.now());
+    if (!this.online().length) {
+      suspend(this.game, Date.now());
       await this.save();
+      this.broadcast();
       return;
     }
     tick(this.game, Math.max(Date.now(), deadline));
@@ -236,11 +294,15 @@ export class Room extends DurableObject {
     await this.save();
   }
 
-  async webSocketClose(ws) { this.left(ws); }
-  async webSocketError(ws) { this.left(ws); }
+  async webSocketClose(ws) { await this.left(ws); }
+  async webSocketError(ws) { await this.left(ws); }
 
-  left(ws) {
-    if (this.game && ws.deserializeAttachment()?.playerId) this.broadcast(ws);
+  async left(ws) {
+    const who = ws.deserializeAttachment();
+    if (!this.game || (!who?.playerId && !who?.owner)) return;
+    if ((!this.online(ws).length || (who.owner && !this.ctx.getWebSockets().some((s) => s !== ws && s.readyState === 1 && s.deserializeAttachment()?.owner)))
+        && suspend(this.game, Date.now())) await this.save();
+    this.broadcast(ws);
   }
 
   online(except) {

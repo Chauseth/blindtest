@@ -1,4 +1,4 @@
-import { go, Answer, AutoControls, Disc, Gone, Invite, Offline, Podium, Scores, Timer, html, ranking, useEffect, useGameSounds, useRoom, useYouTube } from './ui.js';
+import { Round, SoundCheck, go, Answer, AutoControls, Disc, Gone, Invite, Offline, Podium, Scores, Timer, html, ranking, useEffect, useGameSounds, useRoom, useYouTube } from './ui.js';
 import { remember } from './home.js';
 import { ownerToken } from './store.js';
 import { keepAwake } from './sound.js';
@@ -26,6 +26,8 @@ export function Tv({ code }) {
       ${phase === 'finished' ? html`<section class="final"><${Podium} state=${state} />${control && html`<${AutoControls} state=${state} send=${send} />`}</section>` : html`
       <section class="show">
         <div class="slot">
+        <${Round} state=${state} />
+        ${state.phase === 'lobby' && speaker && html`<${SoundCheck} />`}
         ${phase === 'lobby' && html`<${Invite} code=${code} big />`}
         ${buzz && html`<div class="buzzed" style=${`--c:${team?.color || '#ffc83d'}`}><b>${buzz.name}</b><span>${team ? team.name : 'à toi de répondre'}</span></div>`}
         ${phase === 'reveal' && html`<${Answer} track=${state.track} />`}

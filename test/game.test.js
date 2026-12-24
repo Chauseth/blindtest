@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { COUNTDOWN, cleanTracks, createGame, draw, join, mayControl, ownerAction, playerAction, tick, view } from '../src/game.js';
+import { COUNTDOWN, drawRounds, suspend, cleanTracks, createGame, draw, join, mayControl, ownerAction, playerAction, tick, view } from '../src/game.js';
 import { formatTime, guessTrack, matchAnswer, parseLinks, parseTime } from '../public/js/text.js';
 
 const TRACKS = [
@@ -129,14 +129,15 @@ test('seul le premier marque', () => {
   assert.equal(g.phase, 'reveal', 'tout est trouvé, on passe à la suite');
 });
 
-test('sans animateur, chaque joueur lance et met en pause, mais ne donne pas de points', () => {
+test('seul le créateur pilote la partie automatique', () => {
   const { g, a, own } = setup({ mode: 'auto' });
   const may = (t) => mayControl(g, { owner: false, player: a }, { t });
-  assert.ok(may('start') && may('pause') && may('play'));
+  for (const t of ['start', 'pause', 'play','review']) assert.equal(may(t), false);
+  assert.ok(mayControl(g, { owner: true }, { t: 'pause' }));
   own({ t: 'start' }, 0);
   for (const t of ['score', 'kick', 'reveal', 'finish', 'next', 'sound']) assert.equal(may(t), false, t);
   own({ t: 'reveal' }, 6000);
-  assert.ok(may('next'));
+  assert.equal(may('next'), false);
   assert.equal(mayControl(g, { owner: false, player: undefined }, { t: 'pause' }), false);
   const hosted = setup();
   assert.equal(mayControl(hosted.g, { owner: false, player: hosted.a }, { t: 'play' }), false);
@@ -185,7 +186,7 @@ test('liens, temps et titres YouTube', () => {
 
 test('listes toutes prêtes : chaque morceau est valide, unique, et sa réponse est acceptée', async () => {
   const { readFile } = await import('node:fs/promises');
-  const lists = JSON.parse(await readFile(new URL('../public/listes-de-base.json', import.meta.url)));
+  const lists = JSON.parse(await readFile(new URL('../src/listes-de-base.json', import.meta.url)));
   const seen = new Set();
   for (const list of lists) {
     assert.match(list.id, /^[a-z0-9-]{1,30}$/);
@@ -204,4 +205,94 @@ test('un morceau sans artiste n’en demande pas', () => {
   const g = createGame({ code: 'BCDF', ownerToken: 'o', mode: 'auto', tracks: [{ videoId: 'aaaaaaaaaaa', title: 'Star Wars' }] });
   ownerAction(g, { t: 'start' }, 0);
   assert.deepEqual(view(g, { role: 'player' }).asks, { title: true, artist: false });
+});
+
+test('buzz en pause et réponse hors délai refusés avant même le réveil de l’alarme', () => {
+  for (const mode of ['host', 'auto']) {
+    const { g, a, own, act } = setup({ mode });
+    own({ t: 'start' }, 0);
+    own({ t: 'play' }, 0);
+    const msg = { t: mode === 'auto' ? 'answer' : 'buzz', idx: 0, text: 'Queen' };
+    if (g.endsAt) assert.equal(act(a, msg, g.endsAt), false);
+    own({ t: 'pause' }, 6000);
+    assert.equal(act(a, msg, 6001), false);
+    assert.equal(a.score, 0);
+  }
+});
+
+test('répartition au lancement et choix obligatoire pour un retardataire', () => {
+  const { g, a, own, act, t1 } = setup({ mode: 'auto' });
+  a.teamId = null;
+  own({ t: 'start' }, 0);
+  assert.ok(g.teams[a.teamId]);
+  const late = join(g, { name: 'Lou', token: 'late' }).player;
+  const msg = { t: 'answer', idx: 0, text: 'Queen' };
+  assert.equal(act(late, msg, 5000), false);
+  act(late, { t: 'team', teamId: t1 }, 5100);
+  assert.ok(act(late, msg, 5200));
+});
+
+test('déconnexion générale pendant la lecture et la révélation', () => {
+  const { g, own } = setup({ mode: 'auto' });
+  own({ t: 'start' }, 0);
+  const end = g.endsAt;
+  suspend(g, 9000);
+  assert.equal(g.left, end - 9000);
+  assert.equal(tick(g, 90000), false);
+  own({ t: 'play' }, 95000);
+  assert.equal(g.endsAt, 95000 + end - 9000);
+  tick(g, g.endsAt);
+  suspend(g, g.endsAt - 1000);
+  assert.equal(g.phase, 'reveal');
+  assert.equal(g.endsAt, null);
+  own({ t: 'next' }, 140000);
+  assert.equal(g.idx, 1);
+});
+
+test('soirée sans doublons, manches express et points doubles cumulés', () => {
+  const { tracks, plan } = drawRounds([TRACKS, [TRACKS[0]]], [
+    { name: 'A', count: 1, rule: 'sprint' }, { name: 'B', count: 1, rule: 'double' },
+  ]);
+  assert.deepEqual(tracks, [TRACKS[1], TRACKS[0]]);
+  const { g, a, own, act } = setup({ mode: 'auto', tracks, plan });
+  own({ t: 'start' }, 0);
+  assert.equal(g.endsAt, COUNTDOWN + 10000);
+  act(a, { t: 'answer', idx: 0, text: 'Stromae' }, 5000);
+  tick(g, g.endsAt); tick(g, g.endsAt);
+  assert.equal(view(g, { role: 'tv' }).round.number, 2);
+  act(a, { t: 'answer', idx: 1, text: 'Queen Bohemian Rhapsody' }, g.play.at + 1);
+  assert.equal(a.score, 9);
+});
+
+test('variantes, tolérance et fin personnalisée', () => {
+  assert.equal(matchAnswer('SNK', 'Autre', 'title', 'strict', 'AOT;SNK'), 'exact');
+  assert.notEqual(matchAnswer('exemplee', 'exemple', 'title', 'strict'), 'exact');
+  assert.equal(matchAnswer('exomplo', 'exemple', 'title', 'loose'), 'exact');
+  const tracks = [{ ...TRACKS[0], end: 15, titleAliases: 'Rhapsodie;BR' }];
+  const { g, a, own, act } = setup({ mode: 'auto', tracks });
+  own({ t: 'start' }, 0);
+  assert.equal(g.endsAt, COUNTDOWN + 5000);
+  assert.ok(!JSON.stringify(view(g, { role: 'player' })).includes('Rhapsodie'));
+  act(a, { t: 'answer', idx: 0, text: 'BR' }, 5000);
+  assert.equal(a.score, 1);
+  tick(g,g.endsAt);
+  assert.equal(g.play.at, null);
+});
+
+test('contestation liée aux vraies tentatives, sans double attribution', () => {
+  const { g, a, b, own, act } = setup({ mode: 'auto' });
+  own({ t: 'start' }, 0);
+  act(a, { t: 'answer', idx: 0, text: 'ma réponse' }, 6000);
+  const claim = { t: 'claim', idx: 0, text: 'ma réponse' };
+  assert.equal(act(a, claim, 6100), false);
+  own({ t: 'reveal' }, 6500);
+  assert.equal(act(b, claim, 7000), false);
+  assert.ok(act(a, claim, 7000));
+  assert.equal(g.endsAt, null);
+  assert.equal(view(g, { role: 'player', playerId: b.id }).claims, undefined);
+  const review = { t: 'review', idx: 0, playerId: a.id, parts: ['title'] };
+  assert.ok(own(review, 9000));
+  assert.equal(own(review, 9001), false);
+  assert.equal(a.score, 1);
+  assert.ok(g.endsAt > 9000);
 });

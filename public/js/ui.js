@@ -2,6 +2,7 @@ import { html, useEffect, useRef, useState } from '/vendor/preact-htm.js';
 import qrcode from '/vendor/qrcode.js';
 import { connect } from './net.js';
 import { play } from './sound.js';
+import { rules } from './catalog.js';
 import { Player } from './youtube.js';
 
 export { html, useEffect, useRef, useState };
@@ -144,7 +145,7 @@ export function ranking(state) {
     return { key: `t:${t.id}`, teamId: t.id, name: t.name, color: t.color, score: t.score, members };
   }).filter((t) => t.members.length || t.score);
   for (const p of state.players) {
-    if (!p.teamId) rows.push({ key: `p:${p.id}`, playerId: p.id, name: p.name, color: null, score: p.score, members: [p] });
+    if (!p.teamId && !state.teams.length) rows.push({ key: `p:${p.id}`, playerId: p.id, name: p.name, color: null, score: p.score, members: [p] });
   }
   rows.sort((a, b) => b.score - a.score);
   rows.forEach((r, i) => { r.rank = i && rows[i - 1].score === r.score ? rows[i - 1].rank : i + 1; });
@@ -164,7 +165,7 @@ export function Scores({ rows, state, me }) {
   return html`<ol class="scores">
     ${rows.map((r) => html`<li key=${r.key} class=${r.key === me ? 'me' : ''} style=${`--c:${r.color || '#e9dcc0'};--w:${Math.max(0, r.score) / max}`}>
       <span class="rank">${r.rank}</span>
-      <span class="who"><b>${r.name}</b>${r.teamId && html`<small>${r.members.map((p) => p.name).join(', ')}</small>`}</span>
+      <span class="who"><b>${r.name}${!r.teamId && !r.members[0]?.online ? ' · hors ligne' : ''}</b>${r.teamId && html`<small>${r.members.map((p) => p.name + (p.online ? '' : ' (hors ligne)')).join(', ')}</small>`}</span>
       ${state?.blocked === r.key && html`<span class="tag">bloqué</span>`}
       ${state?.answered?.[r.key]?.title && html`<span class="tag ok">titre</span>`}
       ${state?.answered?.[r.key]?.artist && html`<span class="tag ok">artiste</span>`}
@@ -200,13 +201,49 @@ export const Answer = ({ track }) => track && html`
     <div><h2>${track.title || 'Titre non renseigné'}</h2><p>${track.artist}</p></div>
   </div>`;
 
-/** Commandes d'une partie sans animateur : tout le monde peut lancer et mettre en pause, le créateur a le reste en plus. */
+export function SoundCheck() {
+  const [checked, setChecked] = useState(false);
+  return html`<button class="btn small" type="button" onClick=${() => { play.buzz(); setChecked(true); }}>${checked ? 'Réécouter le test sonore' : 'Tester le son'}</button>`;
+}
+
+export function Round({ state }) {
+  const r = state.round;
+  if (state.phase === 'lobby' && state.plan?.length) return html`<p class="programme">${state.plan.map((x, i) => `${i+1}. ${x.name}`).join('  ·  ')}</p>`;
+  if (!r || state.phase === 'finished') return null;
+  return html`<div class="programme" role="status"><small>Manche ${r.number}/${r.total} · ${rules[r.rule]}</small>
+    <b>${r.name} · ${state.idx - r.start + 1}/${r.count}</b></div>`;
+}
+
+function Review({ state, send }) {
+  const { me, claims, idx } = state;
+  return html`<section class="review">
+    ${me?.attempts?.length > 0 && html`<details><summary>Mes réponses · Contester</summary>
+      ${me.attempts.map((text) => html`<div class="row"><span>${text}</span>${!me.claim && html`<button class="btn small" onClick=${() => send({ t: 'claim', idx, text })}>Contester</button>`}</div>`)}
+    </details>`}
+    ${me?.claim && html`<p role="status">${{ pending: 'En attente du créateur', accepted: 'Correction accordée', rejected: 'Demande refusée' }[me.claim.status]}</p>`}
+    ${Object.entries(claims || {}).map(([playerId, claim]) => {
+      if (claim.status !== 'pending') return null;
+      const player = state.players.find((p) => p.id === playerId);
+      const got = state.answered[player?.teamId ? 't:' + player.teamId : 'p:' + playerId];
+      const choices = ['title', 'artist'].filter((k) => state.asks[k] && !got?.[k] && !(state.race && state.found[k]));
+      const decide = (parts) => send({ t: 'review', idx, playerId, parts });
+      return html`<div class="round-card"><b>${player?.name} conteste « ${claim.text} »</b>
+        <small>Attribuer les points manquants, sans bonus.</small><div class="row">
+        ${choices.map((k) => html`<button class="btn" onClick=${() => decide([k])}>${k === 'title' ? 'Titre' : 'Artiste'}</button>`)}
+        ${choices.length === 2 && html`<button class="btn" onClick=${() => decide(choices)}>Les deux</button>`}
+        <button class="btn" onClick=${() => decide([])}>Refuser</button></div></div>`;
+    })}
+  </section>`;
+}
+
 export function AutoControls({ state, send }) {
   const { phase, owner } = state;
+  const review = phase === 'reveal' && html`<${Review} state=${state} send=${send} />`;
+  if (!owner) return review;
   const act = (t) => () => send({ t });
   const sound = owner && html`<label class="check"><input type="checkbox" checked=${state.sound === 'phones'} onChange=${(e) => send({ t: 'sound', sound: e.target.checked ? 'phones' : 'main' })} /> Jouer la musique sur les téléphones</label>`;
   if (phase === 'lobby') {
-    const n = state.players.length;
+    const n = state.players.filter((p) => p.online).length;
     return html`<div class="controls">
       ${owner && state.teams.length > 0 && n > 0 && html`<button class="btn" onClick=${act('draw')}>Tirer les équipes au sort</button>`}
       <button class="btn main" disabled=${!n} onClick=${act('start')}>${n ? `Lancer la partie à ${n}` : 'En attente de joueurs…'}</button>
@@ -215,11 +252,11 @@ export function AutoControls({ state, send }) {
   if (phase === 'finished') {
     return html`<div class="controls">${owner && html`<button class="btn" onClick=${act('lobby')}>Changer les équipes</button>`}<button class="btn main" onClick=${act('start')}>Rejouer</button></div>`;
   }
-  return html`<div class="controls">
+  return html`${review}<div class="controls">
     ${phase === 'playing' && (state.paused
       ? html`<button class="btn main" onClick=${act('play')}>Reprendre</button>`
       : html`<button class="btn" onClick=${act('pause')}>Pause</button>`)}
-    ${phase === 'reveal' && html`<button class="btn" onClick=${act('next')}>Morceau suivant</button>`}
+    ${phase === 'reveal' && !Object.values(state.claims || {}).some((c) => c.status === 'pending') && html`<button class="btn" onClick=${act('next')}>Morceau suivant</button>`}
     ${owner && phase === 'playing' && html`<button class="btn" onClick=${act('reveal')}>Voir la réponse</button>`}
     ${owner && html`<button class="btn quiet" onClick=${() => confirm('Terminer la partie maintenant ?') && send({ t: 'finish' })}>Terminer</button>`}
   </div>${sound}`;

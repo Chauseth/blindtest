@@ -1,4 +1,4 @@
-import { Gone, Invite, Logo, Offline, Podium, html, ranking, useEffect, useGameSounds, useRoom, useState, useYouTube } from './ui.js';
+import { Round, SoundCheck, Gone, Invite, Logo, Offline, Podium, html, ranking, useEffect, useGameSounds, useRoom, useState, useYouTube } from './ui.js';
 import { AddLinks } from './lists.js';
 import { Stepper, remember } from './home.js';
 import { ownerToken } from './store.js';
@@ -40,8 +40,10 @@ export function Host({ code }) {
     <div class="host-grid">
       <main class="stage">
         <div class="slot">
+        <${Round} state=${state} />
+        ${state.phase === 'lobby' && true && html`<${SoundCheck} />`}
         ${state.phase === 'lobby' && html`<${Invite} code=${code} />
-          <button class="btn main wide" disabled=${!state.players.length} onClick=${() => send({ t: 'start' })}>${state.players.length ? 'Commencer la partie' : 'En attente des joueurs…'}</button>
+          <button class="btn main wide" disabled=${!state.players.some((p) => p.online)} onClick=${() => send({ t: 'start' })}>${state.players.length ? 'Commencer la partie' : 'En attente des joueurs…'}</button>
           <${Settings} state=${state} send=${send} />`}
         ${state.phase === 'finished' && html`<section class="final"><${Podium} state=${state} /></section>
           <div class="controls"><button class="btn" onClick=${() => send({ t: 'lobby' })}>Retour à la salle d’attente</button><button class="btn main" onClick=${() => send({ t: 'start' })}>Rejouer</button></div>`}
@@ -74,7 +76,7 @@ function Judge({ state, send }) {
   const yes = (parts, amount, done) => send({ t: 'judge', ok: true, parts, points: amount, done });
   const both = !found.title && !found.artist;
   return html`<section class="judge" style=${`--c:${team?.color || '#ffc83d'}`} role="alertdialog" aria-label="Réponse à juger">
-    <h2>${buzz.name}${team && html`<small>${team.name}</small>`}</h2>
+    <h2>${state.round?.rule === 'double' ? '×2 · ' : ''}${buzz.name}${team && html`<small>${team.name}</small>`}</h2>
     ${track && html`<p>Réponse : <b>${track.title || '?'}</b>${track.artist && html` de <b>${track.artist}</b>`}</p>`}
     <div class="verdict">
       ${!found.title && html`<button class="btn good" onClick=${() => yes(['title'], points.title)}>Titre<small>+${points.title}</small></button>`}
@@ -117,7 +119,7 @@ function Deck({ state, send, yt, volume, setVolume, live }) {
         onInput=${(e) => setDrag(+e.target.value)} onChange=${(e) => { send({ t: 'seek', pos: +e.target.value }); setDrag(null); }} />
       <span class="time">${formatTime(time)} / ${formatTime(length)}</span>
       <div class="row">
-        <button class="btn main play" disabled=${phase === 'buzzed'} onClick=${() => send({ t: running ? 'pause' : 'play' })}>${running ? 'Pause' : 'Lecture'}</button>
+        <button class="btn main play" disabled=${phase === 'buzzed' || (phase === 'reveal' && !!track.end)} onClick=${() => send({ t: running ? 'pause' : 'play' })}>${running ? 'Pause' : 'Lecture'}</button>
         <button class="btn" disabled=${phase === 'buzzed'} onClick=${() => send({ t: 'seek', pos: track.start })}>Revenir au début</button>
         ${phase !== 'reveal' && html`<button class="btn" onClick=${() => send({ t: 'reveal' })}>Révéler la réponse</button>`}
         <button class=${`btn ${phase === 'reveal' ? 'main' : ''}`} disabled=${phase === 'buzzed' || state.idx >= state.total - 1} onClick=${() => send({ t: 'next' })}>Morceau suivant</button>
@@ -132,7 +134,7 @@ function Queue({ state, send }) {
     <h2>File d’attente</h2>
     <ol class="queue">${state.tracks.map((t, i) => html`<li class=${i === state.idx ? 'now' : i < state.idx ? 'past' : ''}>
       <button disabled=${state.phase === 'buzzed'} onClick=${() => send({ t: 'goto', idx: i })}><b>${t.title || 'Sans titre'}</b> ${t.artist}</button></li>`)}</ol>
-    <${AddLinks} onAdd=${(tracks) => send({ t: 'addTracks', tracks })} />
+    ${!state.round && html`<${AddLinks} onAdd=${(tracks) => send({ t: 'addTracks', tracks })} />`}
     <${SoundSwitch} state=${state} send=${send} />
   </section>`;
 }

@@ -7,7 +7,7 @@ export async function api(path, { method = 'GET', body } = {}) {
     throw new Error('Pas de connexion. Vérifie ton réseau et réessaie.');
   }
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.error || 'Le serveur ne répond pas, réessaie.');
+  if (!res.ok) throw Object.assign(new Error(data.error || 'Le serveur ne répond pas, réessaie.'), { status: res.status });
   return data;
 }
 

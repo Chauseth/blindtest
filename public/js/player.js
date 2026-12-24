@@ -1,4 +1,4 @@
-import { Answer, AutoControls, Disc, Gone, Link, Offline, Podium, Scores, Timer, html, joinUrl, Copy, ranking, useEffect, useLast, useNow, useRef, useRoom, useState, useYouTube } from './ui.js';
+import { Round, SoundCheck, Answer, AutoControls, Disc, Gone, Link, Offline, Podium, Scores, Timer, html, joinUrl, Copy, ranking, useEffect, useLast, useNow, useRef, useRoom, useState, useYouTube } from './ui.js';
 import { remember } from './home.js';
 import { nickname, ownerToken, playerToken } from './store.js';
 import { keepAwake, play } from './sound.js';
@@ -26,12 +26,14 @@ export function PlayerPage({ code }) {
     <header><div><b>${me.name}</b><small>${team?.name || (state.teams.length ? 'Sans équipe' : 'En solo')}</small></div><strong>${mine?.score ?? 0}<small> pt${Math.abs(mine?.score) > 1 ? 's' : ''}</small></strong></header>
     <main>
       <div class="slot">
+        <${Round} state=${state} />
+        ${state.phase === 'lobby' && phones && html`<${SoundCheck} />`}
         ${state.phase === 'lobby' && html`<${Lobby} state=${state} send=${send} code=${code} />`}
         ${!['lobby', 'finished'].includes(state.phase) && state.teams.length > 0 && !me.teamId && html`<${PickTeam} state=${state} send=${send} />`}
         ${state.phase === 'finished' && html`<${Podium} state=${state} />`}
         ${state.phase === 'reveal' && html`<h2 class="lead">C’était…</h2><${Answer} track=${state.track} />`}
-        ${state.mode === 'host' && ['ready', 'playing', 'buzzed'].includes(state.phase) && html`<${Buzzer} state=${state} send=${send} />`}
-        ${state.mode === 'auto' && state.phase === 'playing' && html`<${Timer} state=${state} now=${now} /><${Write} key=${state.idx} state=${state} send=${send} now=${now} />`}
+        ${(!state.teams.length || me.teamId) && state.mode === 'host' && ['ready', 'playing', 'buzzed'].includes(state.phase) && html`<${Buzzer} state=${state} send=${send} />`}
+        ${(!state.teams.length || me.teamId) && state.mode === 'auto' && state.phase === 'playing' && html`<${Timer} state=${state} now=${now} /><${Write} key=${state.idx} state=${state} send=${send} now=${now} />`}
       </div>
       <div class="slot">
         ${phones && html`<${Disc} yt=${yt} spinning=${playing || state.phase === 'reveal'} show=${state.phase === 'reveal'} />`}
@@ -61,15 +63,15 @@ function Join({ code, error, join }) {
 
 const PickTeam = ({ state, send }) => html`<h2 class="lead">Choisis ton équipe</h2>
   <div class="pick">${state.teams.map((t) => html`<button key=${t.id} aria-pressed=${t.id === state.me.teamId} style=${`--c:${t.color}`} onClick=${() => send({ t: 'team', teamId: t.id })}>
-    <b>${t.name}</b><small>${state.players.filter((p) => p.teamId === t.id).map((p) => p.name).join(', ') || 'Personne pour l’instant'}</small></button>`)}</div>`;
+    <b>${t.name}</b><small>${state.players.filter((p) => p.teamId === t.id).map((p) => p.name + (p.online ? '' : ' (hors ligne)')).join(', ') || 'Personne pour l’instant'}</small></button>`)}</div>`;
 
 function Lobby({ state, send, code }) {
   const { me } = state;
   return html`
     ${state.teams.length > 0 ? html`<${PickTeam} state=${state} send=${send} />`
-      : html`<h2 class="lead">Tu es dans la partie !</h2><p class="with">${state.players.map((p) => p.name).join(', ')}</p>`}
+      : html`<h2 class="lead">Tu es dans la partie !</h2><p class="with">${state.players.map((p) => p.name + (p.online ? '' : ' (hors ligne)')).join(', ')}</p>`}
     ${state.owner && state.mode === 'auto' ? html`<div class="controls"><${Copy} text=${joinUrl(code)}>Inviter avec le code ${code}<//><${Link} to=${`/ecran/${code}`} class="btn">Afficher sur une télé<//></div>`
-      : html`<p class="wait">${state.mode === 'auto' ? 'Quand tout le monde est là, n’importe qui peut lancer.' : 'La partie va bientôt commencer. Garde cette page ouverte.'}</p>`}`;
+      : html`<p class="wait">${state.mode === 'auto' ? 'Le créateur lancera la partie. Les joueurs sans équipe seront répartis automatiquement.' : 'La partie va bientôt commencer. Garde cette page ouverte.'}</p>`}`;
 }
 
 function Buzzer({ state, send }) {
@@ -99,7 +101,7 @@ function Buzzer({ state, send }) {
 }
 
 const Gain = ({ reply }) => {
-  const extra = [reply.combo && '1 pour les deux d’un coup', reply.first && '1 pour la rapidité'].filter(Boolean);
+  const extra = [reply.combo && `${reply.bonus || 1} pour les deux d’un coup`, reply.first && `${reply.bonus || 1} pour la rapidité`].filter(Boolean);
   return html`<p class="reply">Bien joué ! +${reply.points}${extra.length > 0 && `, dont ${extra.join(' et ')}`}</p>`;
 };
 
@@ -109,7 +111,8 @@ function Write({ state, send, now }) {
   // Quand seul le premier marque, les réponses trouvées le sont pour tout le monde.
   const got = state.race ? state.found : state.me.got;
   const first = useRef(reply?.id);
-  const waiting = useNow(now, true) < state.startsAt;
+  const time = useNow(now, true);
+  const waiting = state.paused || time < state.startsAt || time >= state.endsAt;
   // Un morceau peut n'avoir qu'un titre ou qu'un artiste à trouver.
   const { title = true, artist = true } = state.asks || {};
   const done = (got.title || !title) && (got.artist || !artist);
