@@ -25,7 +25,7 @@ export function Tv({ code }) {
   return html`<div class="tv">
     <${Offline} online=${online} />
     <header><b>Blindtest</b>${phase !== 'lobby' && html`<span>Code <b>${code}</b></span>`}${state.idx >= 0 && phase !== 'finished' && html`<span>Morceau ${state.idx + 1} sur ${state.total}</span>`}<${Report} state=${state} send=${send} online=${online} error=${error} /></header>
-    <main class=${`phase-${phase}`}>
+    <main class=${`phase-${phase} ${control ? 'with-remote' : ''}`}>
       ${phase === 'finished' ? html`<section class="final"><${Podium} state=${state} />${control && html`<${AutoControls} state=${state} send=${send} />`}</section>` : html`
       <section class="show">
         <div class="slot">
@@ -44,10 +44,12 @@ export function Tv({ code }) {
         ${speaker ? html`<${Disc} yt=${yt} spinning=${playing || phase === 'reveal'} show=${phase === 'reveal'} />`
           : !buzz && !['lobby', 'reveal'].includes(phase) && html`<div class=${`disc ${playing ? 'spin' : ''}`}></div>`}
         </div>
-        ${control && phase === 'lobby' && html`<p>Cette page est l’écran commun. Chacun joue sur son téléphone, toi aussi.</p>`}
-        ${control && html`<${AutoControls} state=${state} send=${send} />`}
-        ${control && phase === 'lobby' && html`<button class="btn quiet" onClick=${() => { send({ t: 'sound', sound: 'phones' }); setTimeout(() => go(`/${code}`), 150); }}>Pas d’écran commun ? Jouer sur cet appareil</button>`}
       </section>
+      ${control && html`<section class="show remote">
+        ${phase === 'lobby' && html`<p>Cette page est l’écran commun. Chacun joue sur son téléphone, toi aussi.</p>`}
+        <${AutoControls} state=${state} send=${send} />
+        ${phase === 'lobby' && html`<button class="btn quiet" onClick=${() => { send({ t: 'sound', sound: 'phones' }); setTimeout(() => go(`/${code}`), 150); }}>Pas d’écran commun ? Jouer sur cet appareil</button>`}
+      </section>`}
       <section class="board">
         ${state.players.length ? html`<${Scores} rows=${ranking(state)} state=${state} />` : html`<p>Les joueurs apparaîtront ici.</p>`}
       </section>`}

@@ -1,5 +1,5 @@
 import { Intro, Upcoming, Report, Round, SoundCheck, Answer, AutoControls, Disc, Gone, Link, Offline, Podium, Scores, Timer, html, joinUrl, Copy, ranking, useEffect, useLast, useNow, useRef, useRoom, useState, useYouTube } from './ui.js';
-import { closeMic, BuzzGame, Result, VoiceSetup, usePress, useResult } from './buzz.js';
+import { closeMic, BuzzGame, MicReady, Result, VoiceSetup, usePress, useResult } from './buzz.js';
 import { remember } from './home.js';
 import { nickname, ownerToken, playerToken } from './store.js';
 import { keepAwake, play } from './sound.js';
@@ -25,10 +25,14 @@ export function PlayerPage({ code }) {
   const playing = state.phase === 'playing' && !state.paused;
   const ready = !state.teams.length || me.teamId;
   const answering = state.format === 'buzz' && state.buzz?.playerId === me.id;
+  const live = !['lobby', 'finished'].includes(state.phase);
+  // Sur ordinateur, « duo » range le jeu à gauche, la musique et les commandes à droite (voir style.css).
+  const duo = live || phones || (state.owner && state.mode === 'auto');
+  const standing = state.phase === 'reveal' && html`<div class="standing"><${Scores} rows=${ranking(state)} state=${state} me=${me.unit} /></div>`;
   return html`<div class="player" style=${`--c:${team?.color || '#ffe9b0'}`}>
     <${Offline} online=${online} />
     <header><div><b>${me.name}</b><small>${team?.name || (state.teams.length ? 'Sans équipe' : 'En solo')}</small></div><strong>${mine?.score ?? 0}<small> pt${Math.abs(mine?.score) > 1 ? 's' : ''}</small></strong></header>
-    <main>
+    <main class=${`${duo ? 'duo' : ''} ${phones ? 'with-disc' : ''}`}>
       <div class="slot">
         <${Round} state=${state} />
         ${state.phase === 'lobby' && phones && html`<${SoundCheck} />`}
@@ -41,15 +45,18 @@ export function PlayerPage({ code }) {
         <${Intro} state=${state} now=${now} />
         ${ready && state.format === 'buzz' && ['playing', 'buzzed'].includes(state.phase) && html`<${Timer} state=${state} now=${now} /><${BuzzGame} state=${state} send=${send} now=${now} />`}
         ${ready && state.format === 'free' && state.phase === 'playing' && html`<${Timer} state=${state} now=${now} /><${Write} key=${state.idx} state=${state} send=${send} now=${now} />`}
-        ${!answering && html`<${Report} state=${state} send=${send} online=${online} error=${error} />`}
+        ${phones && standing}
       </div>
       <div class="slot">
         ${phones && html`<${Disc} yt=${yt} spinning=${playing || state.phase === 'reveal'} show=${state.phase === 'reveal'} />`}
       </div>
       <div class="slot">
+        ${ready && state.format === 'buzz' && state.phase === 'playing' && html`<${MicReady} />`}
+        ${!answering && html`<${Report} state=${state} send=${send} online=${online} error=${error} />`}
         ${phones && html`<label class="volume">Volume <input type="range" min="0" max="100" value=${volume} onInput=${(e) => setVolume(+e.target.value)} /></label>`}
         ${state.mode === 'auto' && !phones && ['lobby', 'playing'].includes(state.phase) && !(state.format === 'buzz' && state.idx > 0) && html`<p class="wait">La musique sort de l’écran de la partie, pas de ton téléphone.</p>`}
-        ${state.phase === 'reveal' && html`<${Scores} rows=${ranking(state)} state=${state} me=${me.unit} />`}
+        ${!phones && standing}
+        ${live && !standing && html`<div class="live-scores"><${Scores} rows=${ranking(state)} state=${state} me=${me.unit} /></div>`}
         ${state.mode === 'auto' && !answering && html`<${AutoControls} state=${state} send=${send} />`}
       </div>
     </main>

@@ -100,8 +100,7 @@ export function BuzzGame({ state, send, now }) {
     ${result ? html`<${Result} state=${state} last=${result} me=${me} />` : html`<p class="buzz-label short" role="status">${label}</p>`}
     <button class=${`buzzer ${open ? 'open' : ''} ${blocked && !soon ? 'blocked' : ''}`} disabled=${!open} onPointerDown=${press} onClick=${press}
       aria-label=${open ? 'Buzz' : 'Buzzer verrouillé'}><span>${blocked && !soon ? html`<b>${Math.min(5, seconds)}</b>` : 'Buzz'}</span></button>
-    <p class="wait">${blocked ? `Tu pourras rebuzzer dans un instant, ou dès qu’${me.teamId ? 'une autre équipe' : 'une autre personne'} se trompe.` : remains(state) || `Morceau ${state.idx + 1} sur ${state.total}`}</p>
-    <${MicReady} />`;
+    <p class="wait">${blocked ? `Tu pourras rebuzzer dans un instant, ou dès qu’${me.teamId ? 'une autre équipe' : 'une autre personne'} se trompe.` : remains(state) || `Morceau ${state.idx + 1} sur ${state.total}`}</p>`;
 }
 
 /** Vu par tous les autres : qui répond, et combien de temps il lui reste. */
@@ -161,7 +160,7 @@ function MicSelect({ onError }) {
 }
 
 /** Entre deux buzz : de quoi autoriser le micro à l'avance, pour ne pas y perdre son temps de réponse. */
-function MicReady() {
+export function MicReady() {
   const mic = useMic();
   const [note, setNote] = useState('');
   if (!mic.shared || answerWith() !== 'voice') return null;
