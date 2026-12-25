@@ -1,6 +1,7 @@
 // Écrans du buzzer automatique : buzzer, réponse à la voix ou au clavier, résultats.
 import { html, useEffect, useNow, useRef, useState } from './ui.js';
 import { Dictation, MIC, Mic, installModel, micStatus, modelState, speechError, speechSupported } from './speech.js';
+import { SEGMENTS, clipAt, litSegments, urgency } from './clip.js';
 import { answerWith, micChoice, voiceLang } from './store.js';
 
 /** Un seul micro pour toute la partie, partagé entre le salon et les réponses. */
@@ -19,12 +20,13 @@ const remains = (state) => {
   return left.length === 1 && KEYS.every((k) => state.asks?.[k]) ? `Il reste ${WORDS[left[0]]} à trouver` : '';
 };
 
-/** Appui sur le buzzer, au doigt ou avec la barre d'espace. */
+/** Appui sur le buzzer, au doigt ou avec la barre d'espace. Renvoie l'action et si le bouton est enfoncé. */
 export function usePress(state, open, send) {
   const [pressed, setPressed] = useState(-1);
   useEffect(() => { if (state.phase !== 'playing') setPressed(-1); }, [state.phase]);
   const press = () => {
     if (!open || pressed === state.idx) return;
+    // L'envoi d'abord : l'animation ne doit jamais retarder le buzz.
     if (send({ t: 'buzz', idx: state.idx })) { setPressed(state.idx); navigator.vibrate?.(40); setTimeout(() => setPressed(-1), 1500); }
   };
   useEffect(() => {
@@ -32,7 +34,30 @@ export function usePress(state, open, send) {
     addEventListener('keydown', key);
     return () => removeEventListener('keydown', key);
   });
-  return press;
+  return [press, pressed === state.idx];
+}
+
+// Un arc par segment, dans le sens horaire à partir de midi. Les bouts arrondis dépassent de l'arc.
+const ARCS = Array.from({ length: SEGMENTS }, (_, i) => {
+  const at = (deg) => { const a = ((deg - 90) * Math.PI) / 180; return `${(100 + 92 * Math.cos(a)).toFixed(2)} ${(100 + 92 * Math.sin(a)).toFixed(2)}`; };
+  const step = 360 / SEGMENTS;
+  return `M${at((i + 0.24) * step)}A92 92 0 0 1 ${at((i + 0.76) * step)}`;
+});
+
+/**
+ * Le buzzer entouré de son chronomètre, puis le temps restant. Un contenu remplace « Buzz » s'il y en a un.
+ * Pour un extrait sans fin, l'anneau montre seulement si l'on peut buzzer.
+ */
+export function BuzzButton({ state, now, open, press, down, mine, blocked, label, children }) {
+  const time = useNow(now, state.phase === 'playing' && !state.paused);
+  const clip = clipAt(state, time);
+  const lit = clip ? litSegments(clip) : open ? SEGMENTS : 0;
+  return html`<button type="button" class=${`buzzer ${clip ? urgency(clip) : ''} ${clip?.running ? 'running' : ''} ${down || mine ? 'down' : ''} ${mine ? 'mine' : ''} ${blocked ? 'blocked' : ''}`}
+      disabled=${!open} onPointerDown=${press} onClick=${press} aria-label=${label}>
+      <svg viewBox="0 0 200 200" aria-hidden="true">${ARCS.map((d, i) => html`<path key=${i} d=${d} class=${i >= SEGMENTS - lit ? 'on' : ''} />`)}</svg>
+      <span>${children || 'Buzz'}</span>
+    </button>
+    ${clip && html`<p class="time-left" role="timer">${Math.ceil(clip.left / 1000)} s</p>`}`;
 }
 
 /** Ce qu'il y a à trouver, coché au fur et à mesure pour tout le monde. */
@@ -82,25 +107,27 @@ export function Result({ state, last, me }) {
 }
 
 /** Zone de jeu d'un joueur pendant une manche au buzzer. */
-export function BuzzGame({ state, send, now }) {
+export function BuzzGame({ state, send, now, online }) {
   const { me, buzz, phase } = state;
   const time = useNow(now, phase === 'playing' && !state.paused);
   const result = useResult(state, now, 2000);
   const soon = phase === 'playing' && !state.paused && time < state.startsAt;
   const blocked = me.blocked && state.blockedUntil > time;
   const over = phase === 'playing' && !state.paused && time >= state.endsAt;
-  const open = phase === 'playing' && !state.paused && !soon && !blocked && !over;
-  const press = usePress(state, open, send);
+  const open = online && phase === 'playing' && !state.paused && !soon && !blocked && !over;
+  const [press, down] = usePress(state, open, send);
   if (buzz?.playerId === me.id) return html`<${MyTurn} key=${buzz.id} state=${state} send=${send} now=${now} />`;
   if (buzz) return html`<${Targets} state=${state} /><${Answering} state=${state} now=${now} me=${me} />`;
   const seconds = Math.ceil((state.blockedUntil - time) / 1000);
-  const label = state.paused ? 'Pause' : soon ? (state.last?.idx === state.idx && state.last.at ? 'La musique reprend…' : 'Prépare-toi')
+  const resuming = state.last?.idx === state.idx && state.last.at;
+  const wait = soon && state.endsAt - state.startsAt === state.duration * 1000 && Math.ceil((state.startsAt - time) / 1000);
+  const label = !online ? 'On se reconnecte…' : state.paused ? 'Pause' : soon ? (resuming ? 'La musique reprend…' : 'Prépare-toi')
     : blocked ? `${me.teamId ? 'Ton équipe est bloquée' : 'Ton buzzer est bloqué'}` : over ? 'C’est fini !' : 'Buzze dès que tu sais';
   return html`<${Targets} state=${state} />
     ${result ? html`<${Result} state=${state} last=${result} me=${me} />` : html`<p class="buzz-label short" role="status">${label}</p>`}
-    <button class=${`buzzer ${open ? 'open' : ''} ${blocked && !soon ? 'blocked' : ''}`} disabled=${!open} onPointerDown=${press} onClick=${press}
-      aria-label=${open ? 'Buzz' : 'Buzzer verrouillé'}><span>${blocked && !soon ? html`<b>${Math.min(5, seconds)}</b>` : 'Buzz'}</span></button>
-    <p class="wait">${blocked ? `Tu pourras rebuzzer dans un instant, ou dès qu’${me.teamId ? 'une autre équipe' : 'une autre personne'} se trompe.` : remains(state) || `Morceau ${state.idx + 1} sur ${state.total}`}</p>`;
+    <${BuzzButton} state=${state} now=${now} open=${open} press=${press} down=${down} blocked=${blocked && !soon} label=${open ? 'Buzz' : 'Buzzer verrouillé'}>
+      ${wait ? html`<b key=${wait}>${wait}</b>` : blocked && !soon && html`<b>${Math.min(5, seconds)}</b>`}<//>
+    <p class="wait">${blocked ? `Tu pourras rebuzzer dans un instant, ou dès qu’${me.teamId ? 'une autre équipe' : 'une autre personne'} se trompe.` : [remains(state), `Morceau ${state.idx + 1} sur ${state.total}`].filter(Boolean).join(' · ')}</p>`;
 }
 
 /** Vu par tous les autres : qui répond, et combien de temps il lui reste. */

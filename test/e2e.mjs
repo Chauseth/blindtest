@@ -135,6 +135,11 @@ async function hosted() {
   await Promise.all([ana, cleo].map((p) => p.waitForFunction(() => window.yt.state === 1)));
   const html = await ana.content();
   assert.doesNotMatch(html, /TITRE SECRET|Bohemian|Queen/, 'aucun titre chez le joueur');
+  // Le buzzer est un vrai cercle, bordé de 24 segments ; sans fin d'extrait réglée, il n'y a pas de temps affiché.
+  const round = await ana.locator('.buzzer span').boundingBox();
+  assert.ok(Math.abs(round.width - round.height) < 0.5, `buzzer rond ${round.width} × ${round.height}`);
+  assert.equal(await ana.locator('.buzzer path.on').count(), 24);
+  assert.equal(await ana.locator('.time-left').count(), 0);
   await Promise.all([ana.shot('joueur-buzzer'), host.shot('animateur-jeu'), tv.shot('tele-jeu')]);
 
   await Promise.all([ana, cleo].map((p) => p.button('Buzz').dispatchEvent('pointerdown')));
@@ -322,7 +327,41 @@ async function ready() {
   await waitText(owner, track.title);
 }
 
-const results = await Promise.allSettled([hosted(), auto(), blocked(), ready()]);
+/** Buzzer automatique : l'anneau suit l'extrait, se fige en pause et compte la pénalité. */
+async function buzzer() {
+  const owner = await phone('buzzeur');
+  await owner.goto(BASE);
+  const { code, ownerToken } = await owner.evaluate(async () => (await fetch('/api/rooms', { method: 'POST', body: JSON.stringify({
+    mode: 'auto', answer: 'buzz', sound: 'phones', listIds: ['catalog-annees-80'], random: true, count: 2, teams: 0, duration: 12, points: { title: 1, artist: 1 } }) })).json());
+  await owner.evaluate(([c, t]) => { localStorage.setItem(`bt:owner:${c}`, t); localStorage.setItem('bt:answer', 'keyboard'); }, [code, ownerToken]);
+  await enter(owner, code, 'Max');
+  const rival = await phone('rival');
+  await enter(rival, code, 'Lou');
+  await owner.button('Lancer la partie à 2').click();
+  const lit = (page) => page.locator('.buzzer path.on').count();
+  await owner.button('Buzzer verrouillé').waitFor();
+  assert.equal(await lit(owner), 24, 'anneau plein avant la musique');
+  await owner.button('Buzz').and(owner.locator(':enabled')).waitFor();
+  assert.equal(await owner.locator('.timer').count(), 0, 'plus de barre au-dessus du buzzer');
+  await owner.waitForFunction(() => document.querySelectorAll('.buzzer path.on').length < 22);
+  await owner.button('Pause').click();
+  await owner.locator('.buzz-label').filter({ hasText: 'Pause' }).waitFor();
+  const [frozen, left] = [await lit(owner), await owner.locator('.time-left').textContent()];
+  await owner.waitForTimeout(1200);
+  assert.deepEqual([await lit(owner), await owner.locator('.time-left').textContent()], [frozen, left], 'chronomètre figé');
+  assert.ok(await owner.locator('.buzzer').isDisabled());
+  await owner.button('Reprendre').click();
+  await owner.locator('.buzzer:enabled').tap();
+  await owner.getByLabel('Ta réponse').fill('nimporte quoi');
+  await owner.button('Valider').click();
+  await owner.locator('.buzzer.blocked').filter({ hasText: /^[1-5]$/ }).waitFor();
+  await owner.shot('buzzer-bloque');
+  await rival.locator('.buzzer.soon').waitFor();
+  await rival.locator('.buzzer.last').waitFor();
+  await rival.shot('buzzer-fin');
+}
+
+const results = await Promise.allSettled([hosted(), auto(), blocked(), ready(), buzzer()]);
 for (const [name, page] of pages) if (await page.evaluate(() => window.RELOADED)) errors.push(`${name}: lecteur rechargé en cours de partie`);
 // On ne laisse pas de listes d'essai derrière soi, surtout sur un vrai site.
 await Promise.all(listPages.map((page) => page.evaluate(async () => {
@@ -330,6 +369,6 @@ await Promise.all(listPages.map((page) => page.evaluate(async () => {
   for (const list of await (await fetch(base)).json()) await fetch(`${base}/${list.id}?version=${list.updated}`, { method: 'DELETE' });
 }).catch(() => {})));
 await browser.close();
-['animée', 'sans animateur', 'son bloqué', 'listes toutes prêtes'].forEach((n, i) => console.log(results[i].status === 'fulfilled' ? `ok  partie ${n}` : `KO  partie ${n}\n${results[i].reason.stack}`));
+['animée', 'sans animateur', 'son bloqué', 'listes toutes prêtes', 'au buzzer automatique'].forEach((n, i) => console.log(results[i].status === 'fulfilled' ? `ok  partie ${n}` : `KO  partie ${n}\n${results[i].reason.stack}`));
 if (errors.length) console.log('Erreurs de page :', errors);
 process.exit(errors.length || results.some((r) => r.status === 'rejected') ? 1 : 0);

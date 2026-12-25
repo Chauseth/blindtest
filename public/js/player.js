@@ -1,5 +1,5 @@
 import { Intro, Upcoming, Report, Round, SoundCheck, Answer, AutoControls, Disc, Gone, Link, Offline, Podium, Scores, Timer, html, joinUrl, Copy, ranking, useEffect, useLast, useNow, useRef, useRoom, useState, useYouTube } from './ui.js';
-import { closeMic, BuzzGame, MicReady, Result, VoiceSetup, usePress, useResult } from './buzz.js';
+import { closeMic, BuzzButton, BuzzGame, Targets, MicReady, Result, VoiceSetup, usePress, useResult } from './buzz.js';
 import { remember } from './home.js';
 import { nickname, ownerToken, playerToken } from './store.js';
 import { keepAwake, play } from './sound.js';
@@ -14,6 +14,9 @@ export function PlayerPage({ code }) {
   useEffect(keepAwake, []);
   useEffect(() => closeMic, []);
   useEffect(() => { if (me) remember(code, `/${code}`); }, [me?.id]);
+  // La partie se lance en bas du salon : on remonte pour que le jeu soit visible d'emblée.
+  const waiting = !state || state.phase === 'lobby';
+  useEffect(() => { if (!waiting) scrollTo(0, 0); }, [waiting]);
   useLast(state?.last, (l) => { if (l.playerId === me?.id) { play[l.kind]?.(); navigator.vibrate?.(['wrong', 'timeout'].includes(l.kind) ? [60, 60, 60] : 80); } });
 
   if (gone) return html`<${Gone} code=${gone} />`;
@@ -41,9 +44,9 @@ export function PlayerPage({ code }) {
         ${state.phase === 'finished' && html`<${Podium} state=${state} />`}
         ${state.phase === 'reveal' && state.format === 'buzz' && html`<${Outcome} state=${state} now=${now} />`}
         ${state.phase === 'reveal' && html`<h2 class="lead">C’était…</h2><${Answer} track=${state.track} /><${Upcoming} state=${state} />`}
-        ${ready && state.format === 'host' && ['ready', 'playing', 'buzzed'].includes(state.phase) && html`<${Buzzer} state=${state} send=${send} />`}
+        ${ready && state.format === 'host' && ['ready', 'playing', 'buzzed'].includes(state.phase) && html`<${Buzzer} state=${state} send=${send} now=${now} online=${online} />`}
         <${Intro} state=${state} now=${now} />
-        ${ready && state.format === 'buzz' && ['playing', 'buzzed'].includes(state.phase) && html`<${Timer} state=${state} now=${now} /><${BuzzGame} state=${state} send=${send} now=${now} />`}
+        ${ready && state.format === 'buzz' && ['playing', 'buzzed'].includes(state.phase) && html`<${BuzzGame} state=${state} send=${send} now=${now} online=${online} />`}
         ${ready && state.format === 'free' && state.phase === 'playing' && html`<${Timer} state=${state} now=${now} /><${Write} key=${state.idx} state=${state} send=${send} now=${now} />`}
         ${phones && standing}
       </div>
@@ -95,20 +98,22 @@ function Outcome({ state, now }) {
   return last && html`<${Result} state=${state} last=${last} me=${state.me} />`;
 }
 
-function Buzzer({ state, send }) {
+function Buzzer({ state, send, now, online }) {
   const { me, buzz, phase } = state;
-  const open = phase === 'playing' && !state.paused && !me.blocked;
+  const open = online && phase === 'playing' && !state.paused && !me.blocked;
   const isMe = buzz?.playerId === me.id;
-  const press = usePress(state, open, send);
+  const [press, down] = usePress(state, open, send);
   let label = 'Prêt ?';
-  if (buzz) label = isMe ? 'À toi, réponds !' : `${buzz.name} répond`;
+  if (!online) label = 'On se reconnecte…';
+  else if (buzz) label = isMe ? 'À toi, réponds !' : `${buzz.name} répond`;
   else if (me.blocked) label = 'Raté ! Attends une autre erreur';
   else if (phase === 'playing') label = state.paused ? 'Pause' : 'Buzze dès que tu sais';
   const { found, last, asks } = state;
   const missing = found.title && !found.artist && asks?.artist !== false ? 'Titre trouvé, il reste l’artiste' : found.artist && !found.title && asks?.title !== false ? 'Artiste trouvé, il reste le titre' : '';
-  return html`<p class="buzz-label" role="status">${label}</p>
-    <button class=${`buzzer ${isMe ? 'mine' : ''}`} disabled=${!open} onPointerDown=${press} onClick=${press}><span>Buzz</span></button>
-    <p class="wait">${missing || (last?.kind === 'wrong' && !buzz && !me.blocked && phase === 'playing' ? `Mauvaise réponse de ${last.name}` : `Morceau ${state.idx + 1}`)}</p>`;
+  const note = missing || (last?.kind === 'wrong' && !buzz && !me.blocked && phase === 'playing' && `Mauvaise réponse de ${last.name}`);
+  return html`<${Targets} state=${state} /><p class="buzz-label short" role="status">${label}</p>
+    <${BuzzButton} state=${state} now=${now} open=${open} press=${press} down=${down} mine=${isMe} />
+    <p class="wait">${[note, `Morceau ${state.idx + 1} sur ${state.total}`].filter(Boolean).join(' · ')}</p>`;
 }
 
 const Gain = ({ reply }) => {

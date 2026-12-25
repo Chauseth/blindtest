@@ -776,6 +776,11 @@ export function view(state, { role, owner = false, playerId = null }, online = [
     paused: state.left !== null || (state.phase === 'playing' && state.play.at === null)
       || (state.mode === 'auto' && revealed && state.endsAt === null),
     left: state.left,
+    // Avec un animateur, l'extrait n'a une durée que si sa fin a été réglée.
+    clip: state.mode === 'host' && track?.end ? {
+      length: (track.end - (track.start || 0)) * 1000,
+      left: state.play.at === null ? Math.max(0, track.end - state.play.pos) * 1000 : null,
+    } : undefined,
     track: track && (host || revealed) ? track : null,
     tracks: host ? (state.secretQueue
       ? state.tracks.map((t, i) => i === state.idx ? t : { title: 'Morceau ' + (i + 1) })
