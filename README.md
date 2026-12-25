@@ -4,9 +4,15 @@ Le blindtest entre amis : un code à 4 lettres, des équipes, un buzzer, et des 
 
 ## Jouer
 
+Trois façons de jouer :
+
+- **Animateur** : les joueurs buzzent, l’animateur écoute la réponse et donne les points.
+- **Buzzer automatique** : le premier qui buzze coupe la musique et répond, au micro ou au clavier. La correction est automatique.
+- **Réponses libres** : tout le monde écrit en même temps, avec correction automatique.
+
 1. **Partie rapide** permet de choisir un thème, le nombre de morceaux et les équipes. La correction est automatique.
 2. **Partie personnalisée** permet de jouer au buzzer avec un animateur ou de saisir les réponses sur son téléphone. Choisis l’écran commun ou les téléphones pour diffuser le son.
-3. **Mode Soirée** enchaîne de deux à dix manches avec des thèmes et des règles différents. Le code, le mode d’animation et le classement restent les mêmes. Une vidéo ne revient pas deux fois dans la soirée. Deux sélections qui se recoupent peuvent raccourcir une manche.
+3. **Mode Soirée** enchaîne de deux à dix manches avec des thèmes et des règles différents. Le code, les équipes et le classement restent les mêmes. Sans animateur, chaque manche se joue au choix en réponses libres ou au buzzer automatique. Une vidéo ne revient pas deux fois dans la soirée. Deux sélections qui se recoupent peuvent raccourcir une manche.
 4. **Mes listes** regroupe les créations du groupe. Les personnes qui connaissent le code du groupe peuvent les consulter et les modifier. Le catalogue intégré est séparé. Seuls les thèmes et leurs tailles sont affichés, y compris pour les anciennes copies intégrées.
 5. Les amis rejoignent avec le QR code ou le code à quatre lettres. Les joueurs sans équipe sont répartis au départ. En cours de jeu, les nouveaux arrivants doivent choisir une équipe.
 
@@ -15,6 +21,16 @@ En mode automatique, seul le créateur pilote la partie. Les joueurs peuvent con
 Les variantes de réponse sont séparées par un point-virgule dans l’éditeur. Pour les fichiers CSV, utilise le modèle produit par l’export. La fin de l’extrait limite la durée du morceau. Le contrôle des vidéos utilise les métadonnées et ne garantit pas la lecture sur chaque appareil.
 
 Les parties sont conservées pendant 24 heures après la dernière activité. Si tous les joueurs se déconnectent, le créateur peut reprendre au retour. Raccourcis de l’animateur : espace pour lecture ou pause, flèche droite pour le morceau suivant.
+
+## Buzzer automatique
+
+Le joueur qui a buzzé a 15 secondes pour répondre (réglable de 5 à 30), avec une seule proposition par buzz. Ce temps n’est jamais pris sur l’extrait. Barème par défaut : 1 point pour le titre, 1 pour l’artiste, 3 pour les deux ensemble. Si une moitié seulement est trouvée, la musique reprend pour l’autre.
+
+Après une erreur ou un temps écoulé, le joueur ou son équipe est bloqué 5 secondes, ou jusqu’à ce qu’une autre équipe se trompe. Personne n’est bloqué s’il n’y a pas d’autre équipe connectée. Un joueur déconnecté pendant son tour a 5 secondes pour revenir.
+
+Une contestation accordée donne les points au premier qui avait la bonne réponse. S’ils avaient été gagnés ensuite par une autre équipe, ils lui sont repris.
+
+La dictée est facultative et utilise la reconnaissance vocale du navigateur, qui peut envoyer la voix à son fournisseur. Blindtest n’enregistre aucun son et ne reçoit que le texte validé. Sans reconnaissance vocale (Firefox par exemple), la réponse s’écrit au clavier.
 
 ## Signaler un extrait
 
@@ -55,6 +71,7 @@ npm run test:e2e   # parties complètes dans des navigateurs (Playwright requis,
 | `src/worker.js` | API, parties en temps réel et listes (Durable Objects) |
 | `public/js/` | Écrans joueur, animateur, télé et listes (Preact, sans étape de build) |
 | `src/listes-de-base.json` | Sélections intégrées, côté serveur. Le champ `themes` range un morceau dans des sélections supplémentaires de `src/catalog.js` |
+| `public/js/buzz.js`, `public/js/speech.js` | Écrans du buzzer automatique et dictée du navigateur |
 | `public/js/youtube.js` | Lecteur YouTube calé sur l'horloge du serveur |
 
 Limite connue : quand le son sort des téléphones, l'identifiant de la vidéo y est forcément envoyé. Un joueur qui fouille dans les outils du navigateur peut donc le retrouver.

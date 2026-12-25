@@ -15,6 +15,10 @@ export const lastRoom = (value) => {
   try { return JSON.parse(read('last')); } catch { return null; }
 };
 
+/** Façon de répondre au buzzer automatique ('voice' ou 'keyboard') et langue de la dictée, propres à chaque appareil. */
+export const answerWith = (value) => (value === undefined ? (read('answer') === 'keyboard' ? 'keyboard' : 'voice') : write('answer', value));
+export const voiceLang = (value) => (value === undefined ? (read('lang') === 'en-US' ? 'en-US' : 'fr-FR') : write('lang', value));
+
 const WORDS = [
   ['disco', 'vinyle', 'tempo', 'refrain', 'micro', 'platine', 'guitare', 'synthe', 'tambour', 'karaoke'],
   ['tigre', 'panda', 'renard', 'dauphin', 'hibou', 'koala', 'lama', 'pingouin', 'lynx', 'castor'],

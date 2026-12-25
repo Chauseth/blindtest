@@ -2,7 +2,7 @@ import { html, useEffect, useRef, useState } from '/vendor/preact-htm.js';
 import qrcode from '/vendor/qrcode.js';
 import { connect } from './net.js';
 import { play } from './sound.js';
-import { rules, reportReasons } from './catalog.js';
+import { formats, rules, reportReasons } from './catalog.js';
 import { Player } from './youtube.js';
 
 export { html, useEffect, useRef, useState };
@@ -191,7 +191,7 @@ export function Timer({ state, now }) {
   if (state.paused) return html`<div class="timer"><b>Pause</b></div>`;
   const wait = Math.ceil((state.startsAt - t) / 1000);
   if (wait > 0 && state.endsAt - state.startsAt === state.duration * 1000) return html`<div class="countdown" key=${wait}>${wait}</div>`;
-  const left = Math.max(0, state.endsAt - t);
+  const left = Math.max(0, state.endsAt - Math.max(t, state.startsAt));
   return html`<div class="timer" style=${`--p:${Math.min(1, left / (state.duration * 1000))}`}><b>${Math.ceil(left / 1000)}</b></div>`;
 }
 
@@ -260,11 +260,29 @@ export function SoundCheck() {
   return html`<button class="btn small" type="button" onClick=${() => { play.buzz(); setChecked(true); }}>${checked ? 'Réécouter le test sonore' : 'Tester le son'}</button>`;
 }
 
+/** « Buzzer automatique · Points doubles » : la façon de jouer, puis la règle si elle sort de l'ordinaire. */
+export const roundMode = (state, round) => [
+  formats[state.mode === 'host' ? 'host' : round.answer === 'buzz' ? 'buzz' : 'free'][0],
+  round.rule !== 'classic' && rules[round.rule],
+].filter(Boolean).join(' · ');
+
+/** Pendant le décompte d'ouverture d'une manche, tout le monde voit comment elle se joue. */
+export function Intro({ state, now }) {
+  const start = state.round ? state.round.start : state.format === 'buzz' ? 0 : -1;
+  const first = state.mode === 'auto' && state.phase === 'playing' && !state.paused && state.idx === start && state.last?.idx !== state.idx;
+  const time = useNow(now, first);
+  if (!first || time >= state.startsAt) return null;
+  const [name, how] = formats[state.format];
+  return html`<section class=${`intro ${state.format}`}><h2>${name}</h2><p>${how}</p>${state.round?.rule === 'double' && html`<b class="tag">Points doubles</b>`}</section>`;
+}
+
+export const Upcoming = ({ state }) => state.upcoming && html`<p class="programme"><small>Ensuite, manche ${state.upcoming.number} · ${roundMode(state, state.upcoming)}</small><b>${state.upcoming.name}</b></p>`;
+
 export function Round({ state }) {
   const r = state.round;
-  if (state.phase === 'lobby' && state.plan?.length) return html`<p class="programme">${state.plan.map((x, i) => `${i+1}. ${x.name}`).join('  ·  ')}</p>`;
+  if (state.phase === 'lobby' && state.plan?.length) return html`<ol class="programme plan">${state.plan.map((x) => html`<li><b>${x.name}</b><small>${roundMode(state, x)}</small></li>`)}</ol>`;
   if (!r || state.phase === 'finished') return null;
-  return html`<div class="programme" role="status"><small>Manche ${r.number}/${r.total} · ${rules[r.rule]}</small>
+  return html`<div class="programme" role="status"><small>Manche ${r.number}/${r.total} · ${roundMode(state, r)}</small>
     <b>${r.name} · ${state.idx - r.start + 1}/${r.count}</b></div>`;
 }
 
@@ -279,10 +297,13 @@ function Review({ state, send }) {
       if (claim.status !== 'pending') return null;
       const player = state.players.find((p) => p.id === playerId);
       const got = state.answered[player?.teamId ? 't:' + player.teamId : 'p:' + playerId];
-      const choices = ['title', 'artist'].filter((k) => state.asks[k] && !got?.[k] && !(state.race && state.found[k]));
+      // Au buzzer, le serveur indique ce qui revient à ce joueur, et à qui les points seraient repris.
+      const choices = claim.parts ? Object.keys(claim.parts) : ['title', 'artist'].filter((k) => state.asks[k] && !got?.[k] && !(state.race && state.found[k]));
+      const from = [...new Set(choices.map((k) => claim.parts?.[k]).filter(Boolean))];
       const decide = (parts) => send({ t: 'review', idx, playerId, parts });
       return html`<div class="round-card"><b>${player?.name} conteste « ${claim.text} »</b>
-        <small>Attribuer les points manquants, sans bonus.</small><div class="row">
+        <small>${!claim.parts ? 'Attribuer les points manquants, sans bonus.' : !choices.length ? 'Tout avait déjà été trouvé avant cette réponse.'
+          : from.length ? `Cette réponse est arrivée avant. Les points seront repris à ${from.join(' et ')}.` : 'Attribuer les points manquants.'}</small><div class="row">
         ${choices.map((k) => html`<button class="btn" onClick=${() => decide([k])}>${k === 'title' ? 'Titre' : 'Artiste'}</button>`)}
         ${choices.length === 2 && html`<button class="btn" onClick=${() => decide(choices)}>Les deux</button>`}
         <button class="btn" onClick=${() => decide([])}>Refuser</button></div></div>`;

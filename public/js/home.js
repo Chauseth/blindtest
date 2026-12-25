@@ -1,5 +1,5 @@
 import { Link, Logo, go, html, songs, useEffect, useState } from './ui.js';
-import { rules, isBase } from './catalog.js';
+import { formats, rules, isBase } from './catalog.js';
 import { api } from './net.js';
 import { groupCode, lastRoom, ownerToken, setOwnerToken } from './store.js';
 
@@ -75,19 +75,22 @@ export function Create() {
   const key = 'config:' + group + ':' + (format || 'custom');
   const [favorite, setFavorite] = useState(() => loadPrefs(key + ':fav'));
   const [config, setConfig] = useState(() => ({
-    mode: party || quick ? 'auto' : 'host', sound: 'main', teams: quick ? 0 : 2, count: quick ? 10 : 20,
+    mode: party || quick ? 'auto' : 'host', answer: 'free', answerTime: 15, sound: 'main', teams: quick ? 0 : 2, count: quick ? 10 : 20,
     title: 1, artist: 1, random: true, race: false, duration: 30, tolerance: 'normal',
     picked: [], rounds: [], ...loadPrefs(key),
     ...(params.has('liste') ? { picked: [params.get('liste').replace(/^base-/, 'catalog-')] } : {}),
     ...(params.has('mode') ? { mode: params.get('mode') } : {}),
   }));
   const set = (patch) => setConfig((old) => ({ ...old, ...patch }));
-  const { mode, sound, teams, count, title, artist, random, race, duration, tolerance, picked, rounds } = config;
+  const { mode, answer, answerTime, sound, teams, count, title, artist, random, race, duration, tolerance, picked, rounds } = config;
   const [step, setStep] = useState(0);
   const [lists, setLists] = useState(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const auto = mode === 'auto';
+  // Une soirée sans animateur choisit sa façon de jouer manche par manche.
+  const buzzing = auto && (party ? rounds.some((r) => r.answer === 'buzz') : answer === 'buzz');
+  const writing = auto && (party ? rounds.some((r) => r.answer !== 'buzz') : answer !== 'buzz');
   const items = (lists || []).map((l) => ({ ...l, size: auto ? l.ready : l.count })).filter((l) => l.size);
   const chosen = items.filter((l) => picked.includes(l.id));
   const total = chosen.reduce((n, l) => n + l.size, 0);
@@ -104,7 +107,7 @@ export function Create() {
       setLists(all);
       if (party && !rounds.length) {
         const defaults = ['annees-80', 'films-series', 'dancefloor'].map((id) => all.find((l) => l.id === 'catalog-' + id));
-        set({ rounds: defaults.map((l, i) => ({ id: l?.id, count: 5, rule: i === 2 ? 'double' : 'classic' })) });
+        set({ rounds: defaults.map((l, i) => ({ id: l?.id, count: 5, rule: i === 2 ? 'double' : 'classic', answer: i === 1 ? 'buzz' : 'free' })) });
       }
     }).catch((e) => setError(e.message));
   }, []);
@@ -128,7 +131,7 @@ export function Create() {
     setBusy(true);
     try {
       const { code, ownerToken: token } = await api('rooms', {
-        method: 'POST', body: { mode, sound, group, listIds: quick ? [selected.id] : chosen.map((l) => l.id),
+        method: 'POST', body: { mode, answer: party ? 'free' : answer, answerTime, sound, group, listIds: quick ? [selected.id] : chosen.map((l) => l.id),
           rounds: party ? rounds : undefined, random: mix || quick, count, race, teams, duration, tolerance, points: { title, artist } },
       });
       save();
@@ -144,6 +147,7 @@ export function Create() {
     <${Choice} name="sound" value="main" current=${sound} set=${(sound) => set({ sound })} title="Sur cet écran" text=${auto ? 'Écran commun, chacun joue sur son téléphone.' : 'Le son sort chez l’animateur.'} />
     <${Choice} name="sound" value="phones" current=${sound} set=${(sound) => set({ sound })} title="De chaque téléphone" text="Pour jouer à distance." />
   </div></fieldset>`;
+  const timeChoice = html`<${Stepper} label="Temps pour répondre après un buzz" value=${answerTime} set=${(answerTime) => set({ answerTime })} min=${5} max=${30} step=${5} unit=" s" />`;
   const countChoice = html`<${Stepper} label="Morceaux par partie" value=${count} set=${(count) => set({ count })} min=${5} max=${100} step=${5} />`;
   return html`<main class="page narrow setup">
     <${Logo} />
@@ -151,15 +155,19 @@ export function Create() {
     ${!quick && html`<nav class="steps">${steps.map((label, i) => html`<button type="button" disabled=${i > step} aria-current=${step === i ? 'step' : undefined} onClick=${() => jump(i)}>${label}</button>`)}</nav>`}
     <form class="stack" onSubmit=${submit}>
       ${!lists ? html`<p>${!error && 'Chargement…'}</p>` : quick ? html`
-        <p class="hint">Réponses écrites, correction automatique et extraits de 30 secondes.</p>
+        <p class="hint">Sans animateur, correction automatique et extraits de 30 secondes.</p>
+        <fieldset><legend>Comment répondre ?</legend><div class="choices">
+          ${['free', 'buzz'].map((id) => html`<${Choice} name="answer" value=${id} current=${answer} set=${(answer) => set({ answer })} title=${formats[id][0]} text=${formats[id][1]} />`)}
+        </div></fieldset>
         <label>Thème<${ListSelect} label="Thème" items=${items} value=${selected?.id} change=${(id) => set({ picked: [id] })} /></label>
         ${countChoice}${teamChoice}${audio}
       ` : step === 0 ? html`
         ${party && html`<p class="hint">Un thème par manche, un seul code et un classement cumulé.</p>`}
         ${favorite.mode && html`<button type="button" class="btn" onClick=${() => { setConfig(favorite); jump(1); }}>Charger ma configuration favorite</button>`}
-        <fieldset><legend>Qui anime ?</legend><div class="choices">
-          <${Choice} name="mode" value="auto" current=${mode} set=${(mode) => set({ mode })} title="Personne" text="Tout le monde joue. Réponses écrites et correction automatique." />
-          <${Choice} name="mode" value="host" current=${mode} set=${(mode) => set({ mode, rounds: rounds.map((r) => ({ ...r, rule: r.rule === 'double' ? 'double' : 'classic' })) })} title="Un animateur" text="Les joueurs buzzent et tu attribues les points." />
+        <fieldset><legend>${party ? 'Qui anime ?' : 'Comment jouer ?'}</legend><div class="choices">
+          ${party ? html`<${Choice} name="mode" value="auto" current=${mode} set=${(mode) => set({ mode })} title="Personne" text="Tout le monde joue. Buzzer automatique ou réponses libres, au choix pour chaque manche." />`
+            : ['buzz', 'free'].map((id) => html`<${Choice} name="mode" value=${id} current=${auto ? answer : mode} set=${(answer) => set({ mode: 'auto', answer })} title=${formats[id][0]} text=${`${formats[id][1]} Correction automatique.`} />`)}
+          <${Choice} name="mode" value="host" current=${mode} set=${(mode) => set({ mode, rounds: rounds.map((r) => ({ ...r, rule: r.rule === 'double' ? 'double' : 'classic' })) })} title=${party ? 'Un animateur' : 'Animateur'} text="Les joueurs buzzent et tu attribues les points." />
         </div></fieldset>${audio}
       ` : step === 1 && party ? html`
         <p class="hint">Chaque vidéo passe une seule fois. Si deux thèmes se recoupent, la manche peut être plus courte.</p>
@@ -170,8 +178,11 @@ export function Create() {
           <button type="button" class="btn small" disabled=${rounds.length <= 2} onClick=${() => set({ rounds: rounds.filter((_, j) => j !== i) })}>Retirer</button></div>
           <${ListSelect} label=${`Thème de la manche ${i+1}`} items=${items} value=${r.id} change=${(id) => update(i,{ id })} />
           ${!find(r.id) && html`<p class="error">Liste indisponible, choisis un autre thème.</p>`}
+          ${auto && html`<div class="formats" role="group" aria-label=${`Façon de jouer la manche ${i+1}`}>${['free', 'buzz'].map((id) => html`
+            <button type="button" class=${`btn ${(r.answer || 'free') === id ? 'main' : ''}`} aria-pressed=${(r.answer || 'free') === id}
+              onClick=${() => update(i, { answer: id, rule: id === 'buzz' && r.rule === 'race' ? 'classic' : r.rule })}>${formats[id][0]}</button>`)}</div>`}
           <select aria-label="Règle" value=${r.rule} onChange=${(e) => update(i,{ rule: e.target.value })}>
-          ${Object.entries(rules).filter(([id]) => auto || ['classic', 'double'].includes(id)).map(([id,label]) => html`<option value=${id}>${label}</option>`)}</select>
+          ${Object.entries(rules).filter(([id]) => (auto ? id !== 'race' || r.answer !== 'buzz' : ['classic', 'double'].includes(id))).map(([id,label]) => html`<option value=${id}>${label}</option>`)}</select>
           <${Stepper} label="Morceaux" min=${1} max=${30} value=${r.count} set=${(count) => update(i,{ count })} />
         </section>`)}
         <button type="button" class="btn" disabled=${rounds.length >= 10} onClick=${() => set({ rounds: [...rounds,{ id: (items.find((l) => !rounds.some((r) => r.id === l.id)) || items[0]).id, count: 5, rule: 'classic' }] })}>+ Ajouter une manche</button>
@@ -190,16 +201,18 @@ export function Create() {
         ${auto && html`<fieldset><legend>Réponses</legend>
           <${Stepper} label="Durée de l’extrait" value=${duration} set=${(duration) => set({ duration })} min=${10} max=${120} step=${5} unit=" s" />
           <label>Tolérance aux fautes<select value=${tolerance} onChange=${(e) => set({ tolerance: e.target.value })}><option value="strict">Stricte</option><option value="normal">Normale</option><option value="loose">Souple</option></select></label>
-          ${!party && html`<label class="check"><input type="checkbox" checked=${race} onChange=${(e) => set({ race: e.target.checked })} />Seulement le premier marque</label>`}
-          <p class="hint">Un point bonus pour les deux réponses ensemble. En classique, un point de plus pour la première réponse complète.</p>
+          ${buzzing && timeChoice}
+          ${!party && writing && html`<label class="check"><input type="checkbox" checked=${race} onChange=${(e) => set({ race: e.target.checked })} />Seulement le premier marque</label>`}
+          <p class="hint">Un point bonus pour les deux réponses ensemble.${writing && ` En ${buzzing ? 'réponses libres classiques' : 'classique'}, un point de plus pour la première réponse complète.`}</p>
+          ${buzzing && html`<p class="hint">Au buzzer, une erreur bloque l’équipe 5 secondes, ou jusqu’à ce qu’une autre se trompe. Le temps de réponse n’entame jamais l’extrait.</p>`}
         </fieldset>`}
         <details><summary>Barème des points</summary>
           <${Stepper} label="Points pour le titre" value=${title} set=${(title) => set({ title })} />
           <${Stepper} label="Points pour l’artiste" value=${artist} set=${(artist) => set({ artist })} />
         </details>
       ` : html`<section class="round-card"><h2>Au programme</h2>
-        <p>${auto ? 'Réponses écrites' : 'Buzzer'} · ${teams ? teams + ' équipes' : 'Chacun pour soi'} · ${sound === 'main' ? 'Écran commun' : 'Téléphones'}</p>
-        ${party ? rounds.map((r, i) => html`<p>${i+1}. <b>${find(r.id)?.name}</b> · ${rules[r.rule]} · ${songs(Math.min(r.count,find(r.id)?.size || 0))}</p>`) : html`<p>${chosen.map((l) => l.name).join(' • ') || 'Ajout en direct'}</p>`}
+        <p>${!auto ? formats.host[0] : party ? 'Sans animateur' : formats[answer][0]}${buzzing ? ` (${answerTime} s pour répondre)` : ''} · ${teams ? teams + ' équipes' : 'Chacun pour soi'} · ${sound === 'main' ? 'Écran commun' : 'Téléphones'}</p>
+        ${party ? rounds.map((r, i) => html`<p>${i+1}. <b>${find(r.id)?.name}</b> · ${auto ? `${formats[r.answer === 'buzz' ? 'buzz' : 'free'][0]} · ` : ''}${rules[r.rule]} · ${songs(Math.min(r.count,find(r.id)?.size || 0))}</p>`) : html`<p>${chosen.map((l) => l.name).join(' • ') || 'Ajout en direct'}</p>`}
         <button type="button" class="btn" onClick=${() => save(':fav') && setFavorite(config)}>${favorite === config ? 'Favori enregistré' : 'Enregistrer comme favori'}</button>
       </section>`}
       ${(quick || step > 0) && n > 0 && html`<p class="hint">Jusqu’à ${songs(n)} · environ ${minutes} min</p>`}

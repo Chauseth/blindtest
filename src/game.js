@@ -8,6 +8,11 @@ export const TEAM_PRESETS = [
 ];
 export const COUNTDOWN = 4000;
 export const REVEAL = 9000;
+// Buzzer automatique : reprise de la musique après une tentative, blocage après une erreur,
+// et délai laissé à un joueur déconnecté pour revenir finir sa réponse.
+export const RESUME = 2000;
+export const BLOCK = 5000;
+export const AWAY = 5000;
 const MAX_PLAYERS = 40;
 const MAX_TRACKS = 300;
 
@@ -83,7 +88,11 @@ export function drawRounds(lists, rounds, played = []) {
 const currentRound = (state) => state.plan?.findLast((r) => state.idx >= r.start);
 const multiplier = (state) => currentRound(state)?.rule === 'double' ? 2 : 1;
 
-export function createGame({ code, ownerToken, mode, sound, tracks, teams, points, duration, race, tolerance, plan, secretQueue }) {
+/** Façon de jouer le morceau en cours : 'host' (animateur), 'buzz' (buzzer automatique) ou 'free' (réponses libres). */
+export const formatOf = (state) => state.mode !== 'auto' ? 'host'
+  : (currentRound(state)?.answer || state.answer) === 'buzz' ? 'buzz' : 'free';
+
+export function createGame({ code, ownerToken, mode, answer, answerTime, sound, tracks, teams, points, duration, race, tolerance, plan, secretQueue }) {
   const state = {
     code,
     ownerToken,
@@ -91,7 +100,9 @@ export function createGame({ code, ownerToken, mode, sound, tracks, teams, point
     sound: sound === 'phones' ? 'phones' : 'main',
     points: { title: int(points?.title, 0, 100, 1), artist: int(points?.artist, 0, 100, 1) },
     duration: int(duration, 10, 120, 30),
-    race: !!race,
+    answer: answer === 'buzz' ? 'buzz' : 'free',
+    answerTime: int(answerTime, 5, 30, 15),
+    race: !!race && answer !== 'buzz',
     tolerance: ['strict', 'loose'].includes(tolerance) ? tolerance : 'normal',
     plan: plan || [],
     secretQueue: !!secretQueue,
@@ -106,8 +117,11 @@ export function createGame({ code, ownerToken, mode, sound, tracks, teams, point
     teams: {},
     buzz: null,
     blocked: null,
+    blockedUntil: null,
     found: {},
     answers: {},
+    tries: [],
+    awards: {},
     broken: [],
     last: null,
   };
@@ -142,6 +156,118 @@ function give(state, player, amount) {
   if (team) team.score += amount;
 }
 
+const unblock = (state) => { state.blocked = null; state.blockedUntil = null; };
+
+/** Relance la musique là où le buzz l'a coupée : le temps de réponse n'est jamais décompté. */
+function resume(state, now) {
+  const { left, hold } = state.buzz;
+  state.buzz = null;
+  state.phase = 'playing';
+  if (hold) {
+    state.left = left;
+    state.play.at = null;
+    state.endsAt = null;
+  } else {
+    state.play.at = now + RESUME;
+    state.endsAt = state.play.at + left;
+  }
+}
+
+/** Mauvaise réponse ou temps écoulé. Une seule équipe est bloquée à la fois, et jamais s'il n'y en a pas d'autre. */
+function miss(state, kind, now, online) {
+  const { playerId, name, teamId, hold } = state.buzz;
+  const player = state.players[playerId];
+  const unit = player && unitOf(state, player);
+  const others = Object.values(state.players).some((p) => online.includes(p.id) && canPlay(state, p) && unitOf(state, p) !== unit);
+  resume(state, now);
+  unblock(state);
+  if (unit && others && !hold) {
+    state.blocked = unit;
+    state.blockedUntil = state.play.at + BLOCK;
+  }
+  note(state, kind, { playerId, name, teamId, idx: state.idx, at: now });
+}
+
+/** Réponse au buzzer automatique : une seule proposition par buzz, corrigée puis annoncée à tous. */
+function answerBuzz(state, player, raw, now, online) {
+  const text = clean(raw, 120);
+  if (!text) return false;
+  const track = state.tracks[state.idx];
+  const unit = unitOf(state, player);
+  const n = (state.tries ||= []).push({ playerId: player.id, text }) - 1;
+  player.attempts = [...(player.attempts || []), text].slice(-10);
+  const gained = [];
+  const near = [];
+  for (const kind of ['title', 'artist']) {
+    if (state.found[kind] || !track[kind]) continue;
+    const result = matchAnswer(text, track[kind], kind, state.tolerance, track[kind + 'Aliases']);
+    if (result === 'exact') gained.push(kind);
+    else if (result === 'close') near.push(kind);
+  }
+  const points = award(state, player, unit, gained, n);
+  player.reply = { id: (player.reply?.id || 0) + 1, text, gained, near, points };
+  if (!gained.length) {
+    miss(state, 'wrong', now, online);
+    return true;
+  }
+  const { playerId, name, teamId, hold } = state.buzz;
+  const complete = ['title', 'artist'].every((k) => !track[k] || state.found[k]);
+  resume(state, now);
+  unblock(state);
+  note(state, complete ? 'right' : 'partial', { playerId, name, teamId, points, parts: gained, idx: state.idx, at: now });
+  if (complete) {
+    state.left = null;
+    state.play.at = now;
+    reveal(state, now);
+    if (hold) suspend(state, now);
+  }
+  return true;
+}
+
+/** Donne les points du buzzer automatique et retient qui les a eus, pour ne jamais les compter deux fois. */
+function award(state, player, unit, parts, n) {
+  const awards = (state.awards ||= {});
+  const add = (kind, value) => {
+    const points = value * multiplier(state);
+    give(state, player, points);
+    awards[kind] = { playerId: player.id, teamId: player.teamId, unit, points, n };
+    return points;
+  };
+  let total = 0;
+  for (const kind of parts) {
+    total += add(kind, state.points[kind]);
+    state.found[kind] = player.name;
+    (state.answers[unit] ||= {})[kind] = player.name;
+  }
+  if (parts.length === 2) total += add('combo', 1);
+  return total;
+}
+
+function takeBack(state, kind) {
+  const lost = state.awards[kind];
+  if (!lost) return;
+  const player = state.players[lost.playerId];
+  const team = state.teams[lost.teamId];
+  if (player) player.score -= lost.points;
+  if (team) team.score -= lost.points;
+  delete state.awards[kind];
+  delete state.answers[lost.unit]?.[kind];
+}
+
+/**
+ * Ce qu'une contestation peut encore rapporter au buzzer : ce que personne n'a trouvé, ou ce
+ * qu'une autre équipe n'a trouvé qu'après cette tentative (les points changent alors de main).
+ */
+function claimable(state, player) {
+  const text = state.claims?.[player.id]?.text;
+  const n = (state.tries || []).findIndex((t) => t.playerId === player.id && t.text === text);
+  if (n < 0) return [];
+  return ['title', 'artist'].filter((k) => {
+    const held = state.awards?.[k];
+    return state.tracks[state.idx][k] && (!held || (held.n > n && held.unit !== unitOf(state, player)));
+  });
+}
+
 function goTo(state, idx, now) {
   if (idx < 0) return;
   if (idx >= state.tracks.length) {
@@ -154,10 +280,14 @@ function goTo(state, idx, now) {
   state.endsAt = null;
   state.started = true;
   state.buzz = null;
-  state.blocked = null;
+  unblock(state);
   state.found = {};
   state.answers = {};
   state.claims = {};
+  state.tries = [];
+  state.awards = {};
+  // Le résultat du morceau précédent ne doit pas réapparaître, même si une nouvelle partie reprend au même numéro.
+  if (state.last?.at) state.last = { id: state.last.id };
   for (const p of Object.values(state.players)) { delete p.attempts; delete p.reply; }
   const round = currentRound(state);
   if (round) state.race = round.rule === 'race';
@@ -178,6 +308,7 @@ function goTo(state, idx, now) {
 function reveal(state, now) {
   state.phase = 'reveal';
   state.buzz = null;
+  if (state.blockedUntil) unblock(state);
   state.endsAt = state.mode === 'auto' ? now + REVEAL : null;
   if (state.tracks[state.idx]?.end) {
     pause(state, now);
@@ -187,29 +318,62 @@ function reveal(state, now) {
 
 function finish(state) {
   state.phase = 'finished';
+  unblock(state);
   state.play = { pos: 0, at: null };
   state.endsAt = null;
   state.buzz = null;
 }
 
 /** Échéance à venir en mode sans animateur. */
-export const nextDeadline = (state) => state.endsAt;
+export const nextDeadline = (state) => {
+  const times = [state.endsAt, state.blockedUntil].filter((t) => t != null);
+  return times.length ? Math.min(...times) : null;
+};
 
 // Une coupure conserve la position, les scores et la réponse éventuellement affichée.
 export function suspend(state, now) {
+  if (state.blockedUntil) unblock(state);
   if (state.endsAt == null) return false;
+  if (formatOf(state) === 'buzz' && state.phase === 'buzzed') {
+    // Le joueur garde son temps de réponse ; c'est la musique qui attendra le retour des absents.
+    state.buzz.hold = true;
+    if (now >= state.endsAt) miss(state, 'timeout', now, []);
+    return true;
+  }
   if (state.mode === 'auto' && state.phase === 'playing') state.left = Math.max(1000, state.endsAt - Math.max(now, state.play.at));
   pause(state, now);
   state.endsAt = null;
   return true;
 }
 
-export function tick(state, now) {
-  if (state.endsAt === null || now < state.endsAt) return false;
-  if (state.phase === 'playing') reveal(state, now);
+export function tick(state, now, online = Object.keys(state.players)) {
+  const freed = state.blockedUntil != null && now >= state.blockedUntil;
+  if (freed) unblock(state);
+  if (state.endsAt === null || now < state.endsAt) return freed;
+  if (state.phase === 'buzzed' && formatOf(state) === 'buzz') miss(state, 'timeout', now, online);
+  else if (state.phase === 'playing') reveal(state, now);
   else if (state.phase === 'reveal') goTo(state, state.idx + 1, now);
   else state.endsAt = null;
   return true;
+}
+
+/** Le joueur qui répond a perdu sa connexion : on l'attend un peu, puis la partie continue sans lui. */
+export function away(state, playerId, now) {
+  if (state.phase !== 'buzzed' || formatOf(state) !== 'buzz' || state.buzz.playerId !== playerId || state.buzz.away) return false;
+  state.buzz.away = true;
+  state.endsAt = Math.min(state.endsAt, now + AWAY);
+  return true;
+}
+
+/** Retour d'un appareil : le joueur retrouve son temps restant, et la musique n'attend plus personne. */
+export function back(state, playerId, everyone) {
+  const { buzz } = state;
+  if (state.phase !== 'buzzed' || formatOf(state) !== 'buzz') return false;
+  const returned = !!buzz.away && buzz.playerId === playerId;
+  const released = !!buzz.hold && everyone;
+  if (returned) { delete buzz.away; state.endsAt = buzz.until; }
+  if (released) delete buzz.hold;
+  return returned || released;
 }
 
 export function join(state, { name, token }) {
@@ -247,10 +411,19 @@ export function reportTrack(state, who, msg) {
   return true;
 }
 
+const canPlay = (state, player) => !Object.keys(state.teams).length || !!state.teams[player.teamId];
+
 /** Applique l'action d'un joueur. Renvoie true si l'état a changé. */
 export function playerAction(state, player, msg, now, online = []) {
+  const format = formatOf(state);
+  if (format === 'buzz' && msg.t === 'answer') {
+    // Le numéro du buzz écarte les doubles envois et les réponses arrivées après coup.
+    if (state.phase !== 'buzzed' || msg.idx !== state.idx || state.buzz.playerId !== player.id
+        || msg.buzz !== state.buzz.id || now >= state.endsAt) return false;
+    return answerBuzz(state, player, msg.text, now, online);
+  }
   if (['answer', 'buzz'].includes(msg.t)) {
-    if (Object.keys(state.teams).length && !state.teams[player.teamId]) return false;
+    if (!canPlay(state, player)) return false;
     if (state.play.at === null || now < state.play.at || (state.endsAt !== null && now >= state.endsAt)) return false;
   }
   switch (msg.t) {
@@ -268,14 +441,20 @@ export function playerAction(state, player, msg, now, online = []) {
       return true;
     }
     case 'buzz': {
-      if (state.mode !== 'host' || state.phase !== 'playing' || msg.idx !== state.idx) return false;
+      if (format === 'free' || state.phase !== 'playing' || msg.idx !== state.idx) return false;
       const unit = unitOf(state, player);
-      if (state.blocked === unit) return false;
+      if (state.blocked === unit && !(state.blockedUntil && now >= state.blockedUntil)) return false;
+      const left = state.endsAt - now;
       pause(state, now);
       state.endsAt = null;
       state.phase = 'buzzed';
       state.buzz = { playerId: player.id, name: player.name, teamId: player.teamId };
       note(state, 'buzz', { name: player.name, playerId: player.id });
+      if (format === 'buzz') {
+        const until = now + (state.answerTime || 15) * 1000;
+        Object.assign(state.buzz, { id: state.last.id, left, until });
+        state.endsAt = until;
+      }
       return true;
     }
     case 'answer': {
@@ -345,6 +524,12 @@ function scheduleClip(state) {
   }
 }
 
+function settle(state, claim, parts, now) {
+  claim.status = parts.length ? 'accepted' : 'rejected';
+  if (Object.values(state.claims).every((c) => c.status !== 'pending')) state.endsAt = now + REVEAL;
+  return true;
+}
+
 /** Applique une commande de l'animateur (ou du créateur en mode sans animateur). */
 export function ownerAction(state, msg, now, online = []) {
   const player = state.players[msg.playerId];
@@ -354,6 +539,17 @@ export function ownerAction(state, msg, now, online = []) {
     case 'review': {
       const claim = state.claims?.[msg.playerId];
       if (!auto || !player || state.phase !== 'reveal' || msg.idx !== state.idx || claim?.status !== 'pending') return false;
+      if (formatOf(state) === 'buzz') {
+        const parts = claimable(state, player).filter((k) => msg.parts?.includes(k));
+        const n = state.tries.findIndex((t) => t.playerId === player.id && t.text === claim.text);
+        for (const k of parts) {
+          // Celui qui perd une moitié de sa double réponse perd aussi le bonus qui allait avec.
+          if (state.awards.combo && state.awards.combo.playerId === state.awards[k]?.playerId) takeBack(state, 'combo');
+          takeBack(state, k);
+        }
+        award(state, player, unitOf(state, player), parts, n);
+        return settle(state, claim, parts, now);
+      }
       const got = (state.answers[unitOf(state, player)] ||= {});
       const parts = ['title', 'artist'].filter((k) => msg.parts?.includes(k) && state.tracks[state.idx][k] && !got[k] && !(state.race && state.found[k]));
       for (const k of parts) {
@@ -361,9 +557,7 @@ export function ownerAction(state, msg, now, online = []) {
         if (state.race) state.found[k] = player.name;
         give(state, player, state.points[k] * multiplier(state));
       }
-      claim.status = parts.length ? 'accepted' : 'rejected';
-      if (Object.values(state.claims).every((c) => c.status !== 'pending')) state.endsAt = now + REVEAL;
-      return true;
+      return settle(state, claim, parts, now);
     }
     case 'start': {
       if (state.phase !== 'lobby' && state.phase !== 'finished') return false;
@@ -427,7 +621,7 @@ export function ownerAction(state, msg, now, online = []) {
       return true;
     case 'reveal':
       if (!['ready', 'playing', 'buzzed'].includes(state.phase) || !state.tracks[state.idx]) return false;
-      if (auto && state.left !== null) { state.left = null; state.play.at = now; }
+      if (auto && (state.left !== null || state.phase === 'buzzed')) { state.left = null; state.play.at = now; }
       reveal(state, now);
       return true;
     case 'broken':
@@ -435,7 +629,7 @@ export function ownerAction(state, msg, now, online = []) {
       skipBroken(state, now);
       return true;
     case 'judge': {
-      const buzzer = state.phase === 'buzzed' && state.players[state.buzz.playerId];
+      const buzzer = !auto && state.phase === 'buzzed' && state.players[state.buzz.playerId];
       if (!buzzer) return false;
       const name = buzzer.name;
       if (msg.ok) {
@@ -461,7 +655,7 @@ export function ownerAction(state, msg, now, online = []) {
       return true;
     }
     case 'cancelBuzz':
-      if (state.phase !== 'buzzed') return false;
+      if (auto || state.phase !== 'buzzed') return false;
       state.buzz = null;
       state.phase = 'playing';
       state.play.at = now;
@@ -480,7 +674,8 @@ export function ownerAction(state, msg, now, online = []) {
       return true;
     case 'kick':
       if (!player) return false;
-      if (state.buzz?.playerId === player.id) { state.buzz = null; state.phase = 'playing'; state.play.at = now; scheduleClip(state); }
+      if (auto && state.buzz?.playerId === player.id) resume(state, now);
+      else if (state.buzz?.playerId === player.id) { state.buzz = null; state.phase = 'playing'; state.play.at = now; scheduleClip(state); }
       delete state.players[player.id];
       return true;
     case 'addTeam':
@@ -534,6 +729,12 @@ function resetScores(state) {
   for (const t of Object.values(state.teams)) t.score = 0;
 }
 
+/** Au buzzer, le créateur voit ce que chaque contestation peut rapporter, et à qui les points seraient repris. */
+const buzzClaims = (state) => Object.fromEntries(Object.entries(state.claims || {}).filter(([id]) => state.players[id]).map(([id, claim]) => [id, {
+  ...claim,
+  parts: Object.fromEntries(claimable(state, state.players[id]).map((k) => [k, state.awards[k] ? state.found[k] : ''])),
+}]));
+
 /**
  * Ce qu'un appareil a le droit de voir. Le titre n'est envoyé qu'à l'animateur
  * ou après la révélation, et l'identifiant YouTube qu'aux appareils qui jouent le son.
@@ -542,6 +743,8 @@ export function view(state, { role, owner = false, playerId = null }, online = [
   const host = state.mode === 'host' && role === 'host' && owner;
   const track = state.tracks[state.idx] || null;
   const revealed = state.phase === 'reveal';
+  const format = formatOf(state);
+  const upcoming = revealed && state.plan?.find((r) => r.start === state.idx + 1);
   const hears = host
     || (role === 'player' && state.players[playerId] && state.sound === 'phones')
     || (role === 'tv' && owner && state.mode === 'auto' && state.sound === 'main');
@@ -556,12 +759,15 @@ export function view(state, { role, owner = false, playerId = null }, online = [
       reasons: owner ? Object.values(state.reports || {}) : undefined,
     } : undefined,
     mode: state.mode,
+    format,
+    answerTime: state.answerTime || 15,
     sound: state.sound,
     points: state.points,
     duration: state.clipDuration || state.duration,
     round: currentRound(state) ? { ...currentRound(state), number: state.plan.indexOf(currentRound(state)) + 1, total: state.plan.length } : null,
     plan: state.phase === 'lobby' ? state.plan : undefined,
-    claims: revealed && owner ? state.claims : undefined,
+    upcoming: upcoming ? { ...upcoming, number: state.plan.indexOf(upcoming) + 1 } : undefined,
+    claims: revealed && owner ? (format === 'buzz' ? buzzClaims(state) : state.claims) : undefined,
     race: !!state.race,
     phase: state.phase,
     idx: state.idx,
@@ -579,10 +785,11 @@ export function view(state, { role, owner = false, playerId = null }, online = [
     teams: Object.values(state.teams),
     buzz: state.buzz,
     blocked: state.blocked,
+    blockedUntil: state.blockedUntil ?? null,
     found: state.found,
     // Ce qu'il y a à trouver : certains morceaux n'ont qu'un titre, comme les musiques de films.
     asks: track ? { title: !!track.title, artist: !!track.artist } : null,
-    answered: revealed || state.phase === 'playing' ? Object.fromEntries(Object.entries(state.answers).map(([u, a]) => [u, { title: !!a.title, artist: !!a.artist }])) : {},
+    answered: revealed || state.phase === 'playing' || format === 'buzz' ? Object.fromEntries(Object.entries(state.answers).map(([u, a]) => [u, { title: !!a.title, artist: !!a.artist }])) : {},
     last: state.last,
     owner,
     me: me ? { attempts: revealed ? me.attempts : undefined, claim: revealed ? state.claims?.[me.id] : undefined, id: me.id, name: me.name, teamId: me.teamId, unit: mine, blocked: state.blocked === mine, reply: me.reply || null, got: state.answers[mine] || {} } : null,

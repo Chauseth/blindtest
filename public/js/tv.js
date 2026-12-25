@@ -1,4 +1,5 @@
-import { Report, Round, SoundCheck, go, Answer, AutoControls, Disc, Gone, Invite, Offline, Podium, Scores, Timer, html, ranking, useEffect, useGameSounds, useRoom, useYouTube } from './ui.js';
+import { Intro, Upcoming, Report, Round, SoundCheck, go, Answer, AutoControls, Disc, Gone, Invite, Offline, Podium, Scores, Timer, html, ranking, useEffect, useGameSounds, useRoom, useYouTube } from './ui.js';
+import { Answering, Result, Targets, useResult } from './buzz.js';
 import { remember } from './home.js';
 import { ownerToken } from './store.js';
 import { keepAwake } from './sound.js';
@@ -11,12 +12,14 @@ export function Tv({ code }) {
   const yt = useYouTube(speaker ? state : null, now, { volume: 90, onBroken: () => send({ t: 'broken', idx: state.idx }) });
   // En partie animée, c'est l'appareil de l'animateur qui fait les sons.
   useGameSounds(state?.mode === 'auto' ? state.last : null);
+  const result = useResult(state || {}, now, 5000);
   useEffect(keepAwake, []);
   useEffect(() => { if (control) remember(code, `/ecran/${code}`); }, [control]);
 
   if (gone) return html`<${Gone} code=${gone} />`;
   if (!state) return html`<main class="tv center"><p>Connexion à la partie…</p></main>`;
   const { phase, buzz } = state;
+  const buzzer = state.format === 'buzz';
   const team = buzz && state.teams.find((t) => t.id === buzz.teamId);
   const playing = phase === 'playing' && !state.paused;
   return html`<div class="tv">
@@ -29,8 +32,12 @@ export function Tv({ code }) {
         <${Round} state=${state} />
         ${state.phase === 'lobby' && speaker && html`<${SoundCheck} />`}
         ${phase === 'lobby' && html`<${Invite} code=${code} big />`}
-        ${buzz && html`<div class="buzzed" style=${`--c:${team?.color || '#ffc83d'}`}><b>${buzz.name}</b><span>${team ? team.name : 'à toi de répondre'}</span></div>`}
-        ${phase === 'reveal' && html`<${Answer} track=${state.track} />`}
+        <${Intro} state=${state} now=${now} />
+        ${buzzer && ['playing', 'buzzed'].includes(phase) && html`<${Targets} state=${state} />`}
+        ${buzzer && buzz && html`<${Answering} state=${state} now=${now} />`}
+        ${result && html`<${Result} state=${state} last=${result} />`}
+        ${!buzzer && buzz && html`<div class="buzzed" style=${`--c:${team?.color || '#ffc83d'}`}><b>${buzz.name}</b><span>${team ? team.name : 'à toi de répondre'}</span></div>`}
+        ${phase === 'reveal' && html`<${Answer} track=${state.track} /><${Upcoming} state=${state} />`}
         ${state.mode === 'auto' && html`<${Timer} state=${state} now=${now} />`}
         </div>
         <div class="slot">

@@ -207,3 +207,58 @@ test('un échec de stockage permet de réessayer et une écriture tardive ne con
   assert.equal(view(g,a.deserializeAttachment()).reporting.reason,undefined);
   assert.equal((await group.catalogReports()).length,1);
 });
+
+test('soirée au buzzer : modes par manche, règles compatibles et réglages bornés', async () => {
+  const { call, room } = fixture();
+  const res = await call('rooms','POST',{ mode:'auto', answerTime:99, rounds:[
+    { id:'catalog-annees-80', count:2, answer:'free', rule:'race' },
+    { id:'catalog-films-series', count:2, answer:'buzz', rule:'race' },
+    { id:'catalog-rock', count:2, answer:'buzz', rule:'double' },
+    { id:'catalog-disco', count:2, answer:'pirate' },
+  ] });
+  assert.equal(res.status,200);
+  assert.deepEqual(room.game.plan.map((r) => [r.answer,r.rule]),
+    [['free','race'],['buzz','classic'],['buzz','double'],['free','classic']]);
+  assert.equal(room.game.answerTime,30);
+  await room.redraw();
+  assert.deepEqual(room.game.plan.map((r) => r.answer),['free','buzz','buzz','free'],'conservé quand on rejoue');
+  const hosted = fixture();
+  await hosted.call('rooms','POST',{ mode:'host', rounds:[{ id:'catalog-rock', count:1, answer:'buzz' },{ id:'catalog-disco', count:1 }] });
+  assert.equal(view(hosted.room.game,{ role:'tv' }).format,'host');
+});
+
+test('buzzer : déconnexions et alarmes, sans jamais laisser la partie en attente', async () => {
+  const { room, storage, call } = fixture();
+  let alarm;
+  storage.setAlarm = (t) => { alarm = t; };
+  await call('rooms','POST',{ mode:'auto', answer:'buzz', listIds:['catalog-rock'], random:true, count:3 });
+  const g = room.game;
+  const socket = (who) => ({ readyState:1, deserializeAttachment: () => who, send() {} });
+  const [a, b] = ['Zoé','Léa'].map((name) => socket({ role:'player', playerId:join(g,{ name, token:crypto.randomUUID() }).player.id }));
+  const tv = socket({ role:'tv', owner:true });
+  let open = [a,b,tv];
+  room.ctx.getWebSockets = () => open;
+  const say = (ws,msg) => room.webSocketMessage(ws,JSON.stringify(msg));
+  const leave = async (ws) => { open = open.filter((s) => s !== ws); await room.webSocketClose(ws); };
+  ownerAction(g,{ t:'start' },Date.now() - 6000);
+  await Promise.all([say(a,{ t:'buzz', idx:0 }),say(b,{ t:'buzz', idx:0 })]);
+  assert.equal(g.buzz.playerId,a.deserializeAttachment().playerId);
+  assert.equal(alarm,g.buzz.until);
+  await leave(a);
+  assert.ok(g.buzz.away && alarm <= Date.now() + 5000,'délai raccourci');
+  // Le temps passe : l'alarme rend la main aux autres.
+  g.endsAt = Date.now() - 1;
+  await room.alarm();
+  assert.deepEqual([g.phase,g.last.kind],['playing','timeout']);
+  assert.equal(alarm,Math.min(g.endsAt,g.blockedUntil ?? Infinity));
+  g.play.at = Date.now() - 10;
+  await say(b,{ t:'buzz', idx:0 });
+  const { left } = g.buzz;
+  await leave(tv);
+  assert.equal(g.phase,'buzzed','l’écran est parti, la réponse reste possible');
+  await leave(b);
+  g.endsAt = Date.now() - 1;
+  await room.alarm();
+  assert.deepEqual([g.phase,g.left,g.endsAt],['playing',left,null]);
+  assert.equal(alarm,g.expires,'plus aucune alarme de jeu');
+});

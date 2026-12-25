@@ -21,6 +21,8 @@ function tone(freqs, { type = 'square', step = 0.09, length = 0.16, gain = 0.16 
 export const play = {
   buzz: () => tone([196, 147], { length: 0.3, step: 0.12 }),
   right: () => tone([523, 659, 784, 1047], { type: 'triangle', gain: 0.25 }),
+  partial: () => tone([523, 784], { type: 'triangle', gain: 0.25 }),
+  timeout: () => tone([330, 262, 196], { type: 'triangle', step: 0.14, length: 0.24, gain: 0.2 }),
   wrong: () => tone([220, 165], { type: 'sawtooth', step: 0.18, length: 0.28, gain: 0.12 }),
 };
 

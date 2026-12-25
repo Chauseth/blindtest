@@ -1,5 +1,5 @@
 import { DurableObject } from 'cloudflare:workers';
-import { clean, cleanTracks, createGame, draw, drawRounds, suspend, int, join, mayControl, nextDeadline, ownerAction, playerAction, reportTrack, tick, view } from './game.js';
+import { away, back, clean, cleanTracks, createGame, draw, drawRounds, suspend, int, join, mayControl, nextDeadline, ownerAction, playerAction, reportTrack, tick, view } from './game.js';
 
 import { catalog, summary, clipRef } from './catalog.js';
 import { isBase } from '../public/js/catalog.js';
@@ -112,10 +112,16 @@ async function createRoom(data, env) {
     .map((t) => ({ ...t, sourceId: id })));
   if (data.mode === 'auto' && !lists.some((l) => l.length)) return fail('Choisis une liste avec des réponses.');
   const count = int(data.count, 1, 300, 300);
-  const config = rounds?.map((r) => ({
-    name: sources.get(r.id).name, count: int(r.count, 1, 30, 5),
-    rule: (data.mode === 'auto' ? ['sprint', 'race', 'double'] : ['double']).includes(r.rule) ? r.rule : 'classic',
-  }));
+  const config = rounds?.map((r) => {
+    const buzz = data.mode === 'auto' && r.answer === 'buzz';
+    // Au buzzer, « premier arrivé » n'a pas de sens : seul celui qui a buzzé répond.
+    const allowed = data.mode !== 'auto' ? ['double'] : buzz ? ['sprint', 'double'] : ['sprint', 'race', 'double'];
+    return {
+      name: sources.get(r.id).name, count: int(r.count, 1, 30, 5),
+      rule: allowed.includes(r.rule) ? r.rule : 'classic',
+      ...(data.mode === 'auto' ? { answer: buzz ? 'buzz' : 'free' } : {}),
+    };
+  });
   const evening = config && drawRounds(lists, config);
   if (evening && evening.plan.length !== config.length) return fail('Une manche est vide après retrait des doublons. Change de thème ou réduis le nombre de morceaux.');
   const tracks = evening ? evening.tracks : data.random ? draw(lists, count) : lists.flat();
@@ -301,7 +307,7 @@ export class Room extends DurableObject {
       this.broadcast();
       return;
     }
-    tick(this.game, Math.max(Date.now(), deadline));
+    tick(this.game, Math.max(Date.now(), deadline), this.online());
     await this.save();
     this.broadcast();
   }
@@ -326,8 +332,10 @@ export class Room extends DurableObject {
     const token = params.get('token');
     const known = role === 'player' && token && Object.values(this.game.players).find((p) => p.token === token);
     server.serializeAttachment({ role, owner, playerId: known ? known.id : null });
-    if (known) this.broadcast();
+    const returned = (known || owner) && back(this.game, known?.id, this.online().length > 0 && this.hasOwner());
+    if (known || returned) this.broadcast();
     else this.send(server);
+    if (returned) await this.save();
     return new Response(null, { status: 101, webSocket: client });
   }
 
@@ -425,9 +433,16 @@ export class Room extends DurableObject {
   async left(ws) {
     const who = ws.deserializeAttachment();
     if (!this.game || (!who?.playerId && !who?.owner)) return;
-    if ((!this.online(ws).length || (who.owner && !this.ctx.getWebSockets().some((s) => s !== ws && s.readyState === 1 && s.deserializeAttachment()?.owner)))
-        && suspend(this.game, Date.now())) await this.save();
+    const now = Date.now();
+    const online = this.online(ws);
+    const missing = who.playerId && !online.includes(who.playerId) && away(this.game, who.playerId, now);
+    const stopped = (!online.length || (who.owner && !this.hasOwner(ws))) && suspend(this.game, now);
+    if (missing || stopped) await this.save();
     this.broadcast(ws);
+  }
+
+  hasOwner(except) {
+    return this.ctx.getWebSockets().some((s) => s !== except && s.readyState === 1 && s.deserializeAttachment()?.owner);
   }
 
   online(except) {

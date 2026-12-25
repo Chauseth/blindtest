@@ -1,4 +1,5 @@
-import { Report, Round, SoundCheck, Answer, AutoControls, Disc, Gone, Link, Offline, Podium, Scores, Timer, html, joinUrl, Copy, ranking, useEffect, useLast, useNow, useRef, useRoom, useState, useYouTube } from './ui.js';
+import { Intro, Upcoming, Report, Round, SoundCheck, Answer, AutoControls, Disc, Gone, Link, Offline, Podium, Scores, Timer, html, joinUrl, Copy, ranking, useEffect, useLast, useNow, useRef, useRoom, useState, useYouTube } from './ui.js';
+import { BuzzGame, Result, VoiceSetup, usePress, useResult } from './buzz.js';
 import { remember } from './home.js';
 import { nickname, ownerToken, playerToken } from './store.js';
 import { keepAwake, play } from './sound.js';
@@ -12,7 +13,7 @@ export function PlayerPage({ code }) {
   const yt = useYouTube(phones ? state : null, now, { volume, onBroken: () => state && send({ t: 'broken', idx: state.idx }) });
   useEffect(keepAwake, []);
   useEffect(() => { if (me) remember(code, `/${code}`); }, [me?.id]);
-  useLast(state?.last, (l) => { if (l.playerId === me?.id) { play[l.kind]?.(); navigator.vibrate?.(l.kind === 'wrong' ? [60, 60, 60] : 80); } });
+  useLast(state?.last, (l) => { if (l.playerId === me?.id) { play[l.kind]?.(); navigator.vibrate?.(['wrong', 'timeout'].includes(l.kind) ? [60, 60, 60] : 80); } });
 
   if (gone) return html`<${Gone} code=${gone} />`;
   if (!state) return html`<main class="page center"><p>Connexion à la partie…</p></main>`;
@@ -21,6 +22,8 @@ export function PlayerPage({ code }) {
   const team = state.teams.find((t) => t.id === me.teamId);
   const mine = ranking(state).find((r) => r.key === me.unit);
   const playing = state.phase === 'playing' && !state.paused;
+  const ready = !state.teams.length || me.teamId;
+  const answering = state.format === 'buzz' && state.buzz?.playerId === me.id;
   return html`<div class="player" style=${`--c:${team?.color || '#ffe9b0'}`}>
     <${Offline} online=${online} />
     <header><div><b>${me.name}</b><small>${team?.name || (state.teams.length ? 'Sans équipe' : 'En solo')}</small></div><strong>${mine?.score ?? 0}<small> pt${Math.abs(mine?.score) > 1 ? 's' : ''}</small></strong></header>
@@ -31,19 +34,22 @@ export function PlayerPage({ code }) {
         ${state.phase === 'lobby' && html`<${Lobby} state=${state} send=${send} code=${code} />`}
         ${!['lobby', 'finished'].includes(state.phase) && state.teams.length > 0 && !me.teamId && html`<${PickTeam} state=${state} send=${send} />`}
         ${state.phase === 'finished' && html`<${Podium} state=${state} />`}
-        ${state.phase === 'reveal' && html`<h2 class="lead">C’était…</h2><${Answer} track=${state.track} />`}
-        ${(!state.teams.length || me.teamId) && state.mode === 'host' && ['ready', 'playing', 'buzzed'].includes(state.phase) && html`<${Buzzer} state=${state} send=${send} />`}
-        ${(!state.teams.length || me.teamId) && state.mode === 'auto' && state.phase === 'playing' && html`<${Timer} state=${state} now=${now} /><${Write} key=${state.idx} state=${state} send=${send} now=${now} />`}
-        <${Report} state=${state} send=${send} online=${online} error=${error} />
+        ${state.phase === 'reveal' && state.format === 'buzz' && html`<${Outcome} state=${state} now=${now} />`}
+        ${state.phase === 'reveal' && html`<h2 class="lead">C’était…</h2><${Answer} track=${state.track} /><${Upcoming} state=${state} />`}
+        ${ready && state.format === 'host' && ['ready', 'playing', 'buzzed'].includes(state.phase) && html`<${Buzzer} state=${state} send=${send} />`}
+        <${Intro} state=${state} now=${now} />
+        ${ready && state.format === 'buzz' && ['playing', 'buzzed'].includes(state.phase) && html`<${Timer} state=${state} now=${now} /><${BuzzGame} state=${state} send=${send} now=${now} />`}
+        ${ready && state.format === 'free' && state.phase === 'playing' && html`<${Timer} state=${state} now=${now} /><${Write} key=${state.idx} state=${state} send=${send} now=${now} />`}
+        ${!answering && html`<${Report} state=${state} send=${send} online=${online} error=${error} />`}
       </div>
       <div class="slot">
         ${phones && html`<${Disc} yt=${yt} spinning=${playing || state.phase === 'reveal'} show=${state.phase === 'reveal'} />`}
       </div>
       <div class="slot">
         ${phones && html`<label class="volume">Volume <input type="range" min="0" max="100" value=${volume} onInput=${(e) => setVolume(+e.target.value)} /></label>`}
-        ${state.mode === 'auto' && !phones && ['lobby', 'playing'].includes(state.phase) && html`<p class="wait">La musique sort de l’écran de la partie, pas de ton téléphone.</p>`}
+        ${state.mode === 'auto' && !phones && ['lobby', 'playing'].includes(state.phase) && !(state.format === 'buzz' && state.idx > 0) && html`<p class="wait">La musique sort de l’écran de la partie, pas de ton téléphone.</p>`}
         ${state.phase === 'reveal' && html`<${Scores} rows=${ranking(state)} state=${state} me=${me.unit} />`}
-        ${state.mode === 'auto' && html`<${AutoControls} state=${state} send=${send} />`}
+        ${state.mode === 'auto' && !answering && html`<${AutoControls} state=${state} send=${send} />`}
       </div>
     </main>
   </div>`;
@@ -71,25 +77,21 @@ function Lobby({ state, send, code }) {
   return html`
     ${state.teams.length > 0 ? html`<${PickTeam} state=${state} send=${send} />`
       : html`<h2 class="lead">Tu es dans la partie !</h2><p class="with">${state.players.map((p) => p.name + (p.online ? '' : ' (hors ligne)')).join(', ')}</p>`}
+    ${(state.plan?.length ? state.plan.some((r) => r.answer === 'buzz') : state.format === 'buzz') && html`<${VoiceSetup} />`}
     ${state.owner && state.mode === 'auto' ? html`<div class="controls"><${Copy} text=${joinUrl(code)}>Inviter avec le code ${code}<//><${Link} to=${`/ecran/${code}`} class="btn">Afficher sur une télé<//></div>`
       : html`<p class="wait">${state.mode === 'auto' ? 'Le créateur lancera la partie. Les joueurs sans équipe seront répartis automatiquement.' : 'La partie va bientôt commencer. Garde cette page ouverte.'}</p>`}`;
 }
 
+function Outcome({ state, now }) {
+  const last = useResult(state, now);
+  return last && html`<${Result} state=${state} last=${last} me=${state.me} />`;
+}
+
 function Buzzer({ state, send }) {
   const { me, buzz, phase } = state;
-  const [pressed, setPressed] = useState(-1);
   const open = phase === 'playing' && !state.paused && !me.blocked;
   const isMe = buzz?.playerId === me.id;
-  useEffect(() => { if (phase !== 'playing') setPressed(-1); }, [phase]);
-  const press = () => {
-    if (!open || pressed === state.idx) return;
-    if (send({ t: 'buzz', idx: state.idx })) { setPressed(state.idx); navigator.vibrate?.(40); setTimeout(() => setPressed(-1), 1500); }
-  };
-  useEffect(() => {
-    const key = (e) => { if (e.code === 'Space' && !e.repeat && !e.target.closest?.('.report, input, select, textarea')) { e.preventDefault(); press(); } };
-    addEventListener('keydown', key);
-    return () => removeEventListener('keydown', key);
-  });
+  const press = usePress(state, open, send);
   let label = 'Prêt ?';
   if (buzz) label = isMe ? 'À toi, réponds !' : `${buzz.name} répond`;
   else if (me.blocked) label = 'Raté ! Attends une autre erreur';

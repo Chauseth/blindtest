@@ -189,7 +189,7 @@ async function auto() {
   await friend.getByLabel('Artiste à trouver').first().waitFor();
   await waitText(friend, 'Enregistré');
   await screen.button('Jouer cette liste').click();
-  await screen.getByText('Personne', { exact: true }).click();
+  await screen.getByText('Réponses libres', { exact: true }).click();
   await screen.button('Continuer').click();
   await screen.getByLabel(/Liste de Léa/).check();
   await waitText(screen, 'Il y en a 4 en tout');
@@ -253,7 +253,7 @@ async function blocked() {
   assert.ok(wide <= 390, `débordement liste ${wide}`);
   await owner.shot('liste-telephone');
   await owner.button('Jouer cette liste').click();
-  await owner.getByText('Personne', { exact: true }).click();
+  await owner.getByText('Réponses libres', { exact: true }).click();
   await owner.getByText('De chaque téléphone').click();
   await owner.button('Continuer').click();
   await owner.button('Continuer').click();

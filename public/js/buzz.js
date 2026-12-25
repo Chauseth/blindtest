@@ -1,0 +1,227 @@
+// Écrans du buzzer automatique : buzzer, réponse à la voix ou au clavier, résultats.
+import { html, useEffect, useNow, useRef, useState } from './ui.js';
+import { Dictation, MIC, micStatus, speechError, speechSupported } from './speech.js';
+import { answerWith, voiceLang } from './store.js';
+
+const WORDS = { title: 'le titre', artist: 'l’artiste' };
+const KEYS = ['title', 'artist'];
+const pts = (n) => `${n} point${n > 1 ? 's' : ''}`;
+const teamOf = (state, id) => state.teams.find((t) => t.id === id);
+const missing = (state) => KEYS.filter((k) => state.asks?.[k] && !state.found[k]);
+const list = (keys) => keys.map((k) => WORDS[k]).join(' et ');
+/** « Il reste l'artiste », seulement quand une moitié est déjà trouvée. */
+const remains = (state) => {
+  const left = missing(state);
+  return left.length === 1 && KEYS.every((k) => state.asks?.[k]) ? `Il reste ${WORDS[left[0]]} à trouver` : '';
+};
+
+/** Appui sur le buzzer, au doigt ou avec la barre d'espace. */
+export function usePress(state, open, send) {
+  const [pressed, setPressed] = useState(-1);
+  useEffect(() => { if (state.phase !== 'playing') setPressed(-1); }, [state.phase]);
+  const press = () => {
+    if (!open || pressed === state.idx) return;
+    if (send({ t: 'buzz', idx: state.idx })) { setPressed(state.idx); navigator.vibrate?.(40); setTimeout(() => setPressed(-1), 1500); }
+  };
+  useEffect(() => {
+    const key = (e) => { if (e.code === 'Space' && !e.repeat && !e.target.closest?.('.report, input, select, textarea')) { e.preventDefault(); press(); } };
+    addEventListener('keydown', key);
+    return () => removeEventListener('keydown', key);
+  });
+  return press;
+}
+
+/** Ce qu'il y a à trouver, coché au fur et à mesure pour tout le monde. */
+export const Targets = ({ state }) => html`<div class="chips targets">${KEYS.filter((k) => state.asks?.[k]).map((k) => html`
+  <span class=${state.found[k] ? 'ok' : ''}>${k === 'title' ? 'Titre' : 'Artiste'}${state.found[k] && html` <small>✓ ${state.found[k]}</small>`}</span>`)}</div>`;
+
+/** Anneau qui se vide pendant la réponse. */
+function Ring({ state, now, children }) {
+  const left = Math.max(0, state.endsAt - useNow(now, true));
+  const seconds = Math.ceil(left / 1000);
+  return html`<div class=${`ring ${seconds <= 5 ? 'hurry' : ''}`} style=${`--p:${Math.min(1, left / (state.answerTime * 1000))}`}>
+    <svg viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="46" /><circle class="left" cx="50" cy="50" r="46" pathLength="1" /></svg>
+    <div>${children(seconds)}</div>
+  </div>`;
+}
+
+const RESULTS = {
+  right: (l) => ['Bonne réponse !', `+${pts(l.points)}`],
+  partial: (l) => [`${l.parts[0] === 'title' ? 'Titre' : 'Artiste'} trouvé !`, `+${pts(l.points)}`],
+  wrong: () => ['Mauvaise réponse', 'La musique reprend'],
+  timeout: () => ['Temps écoulé', 'La musique reprend'],
+};
+
+/** Résultat de la dernière tentative sur ce morceau, tant qu'il est d'actualité. */
+export function useResult(state, now, length) {
+  const { last, phase } = state;
+  const fresh = !!last && !!RESULTS[last.kind] && last.at && last.idx === state.idx && state.format === 'buzz';
+  const time = useNow(now, fresh && phase === 'playing');
+  if (!fresh || !['playing', 'reveal'].includes(phase)) return null;
+  // La réponse complète reste affichée avec la révélation ; le reste s'efface après la reprise.
+  if (phase === 'reveal' ? last.kind !== 'right' : time > last.at + length) return null;
+  return last;
+}
+
+export function Result({ state, last, me }) {
+  const team = teamOf(state, last.teamId);
+  const [title, text] = RESULTS[last.kind](last);
+  const reply = me && last.playerId === me.id && me.reply;
+  const near = last.kind === 'wrong' && reply && reply.near?.length ? reply.near : [];
+  return html`<section class=${`result ${last.kind}`} role="status" key=${last.id}>
+    <i aria-hidden="true">${{ right: '★', partial: '½', wrong: '✕', timeout: '⏱' }[last.kind]}</i>
+    <div><h2>${title}</h2>
+      <p><b>${me && last.playerId === me.id ? 'Toi' : last.name}</b>${team && ` · ${team.name}`} · ${text}</p>
+      ${last.kind === 'partial' && html`<p>${remains(state)}</p>`}
+      ${near.length > 0 && html`<p>C’était presque ça pour ${list(near)}.</p>`}</div>
+  </section>`;
+}
+
+/** Zone de jeu d'un joueur pendant une manche au buzzer. */
+export function BuzzGame({ state, send, now }) {
+  const { me, buzz, phase } = state;
+  const time = useNow(now, phase === 'playing' && !state.paused);
+  const result = useResult(state, now, 2000);
+  const soon = phase === 'playing' && !state.paused && time < state.startsAt;
+  const blocked = me.blocked && state.blockedUntil > time;
+  const over = phase === 'playing' && !state.paused && time >= state.endsAt;
+  const open = phase === 'playing' && !state.paused && !soon && !blocked && !over;
+  const press = usePress(state, open, send);
+  if (buzz?.playerId === me.id) return html`<${MyTurn} key=${buzz.id} state=${state} send=${send} now=${now} />`;
+  if (buzz) return html`<${Targets} state=${state} /><${Answering} state=${state} now=${now} me=${me} />`;
+  const seconds = Math.ceil((state.blockedUntil - time) / 1000);
+  const label = state.paused ? 'Pause' : soon ? (state.last?.idx === state.idx && state.last.at ? 'La musique reprend…' : 'Prépare-toi')
+    : blocked ? `${me.teamId ? 'Ton équipe est bloquée' : 'Ton buzzer est bloqué'}` : over ? 'C’est fini !' : 'Buzze dès que tu sais';
+  return html`<${Targets} state=${state} />
+    ${result ? html`<${Result} state=${state} last=${result} me=${me} />` : html`<p class="buzz-label short" role="status">${label}</p>`}
+    <button class=${`buzzer ${open ? 'open' : ''} ${blocked && !soon ? 'blocked' : ''}`} disabled=${!open} onPointerDown=${press} onClick=${press}
+      aria-label=${open ? 'Buzz' : 'Buzzer verrouillé'}><span>${blocked && !soon ? html`<b>${Math.min(5, seconds)}</b>` : 'Buzz'}</span></button>
+    <p class="wait">${blocked ? `Tu pourras rebuzzer dans un instant, ou dès qu’${me.teamId ? 'une autre équipe' : 'une autre personne'} se trompe.` : remains(state) || `Morceau ${state.idx + 1} sur ${state.total}`}</p>`;
+}
+
+/** Vu par tous les autres : qui répond, et combien de temps il lui reste. */
+export function Answering({ state, now, me }) {
+  const { buzz } = state;
+  const team = teamOf(state, buzz.teamId);
+  const mate = me?.teamId && me.teamId === buzz.teamId;
+  return html`<section class="answering" style=${`--c:${team?.color || '#ffc83d'}`} role="status">
+    <${Ring} state=${state} now=${now}>${(s) => html`<b>${s}</b>`}<//>
+    <div><h2>${buzz.name}</h2>${team && html`<b class="team">${team.name}</b>`}
+      <p>${buzz.away ? 'Connexion perdue, on l’attend quelques secondes' : mate ? 'répond pour ton équipe : concertez-vous à voix haute !' : 'a buzzé et répond…'}</p></div>
+  </section>
+  <p class="wait">${me ? 'Buzzers verrouillés. ' : ''}Musique en pause${buzz.left ? `, encore ${Math.ceil(buzz.left / 1000)} s à écouter` : ''}.</p>`;
+}
+
+const LANGS = [['fr-FR', 'Français'], ['en-US', 'Anglais']];
+const PRIVACY = 'La dictée passe par ton navigateur, qui peut envoyer ta voix à son fournisseur (Google, Apple…). Blindtest n’enregistre aucun son.';
+
+function LangSwitch({ lang, setLang }) {
+  return html`<div class="lang" role="group" aria-label="Langue de la dictée">${LANGS.map(([id, name]) => html`
+    <button type="button" aria-pressed=${lang === id} onClick=${() => { voiceLang(id); setLang(id); }}>${name}</button>`)}</div>`;
+}
+
+/** Une dictée liée à l'écran : elle s'arrête toujours quand il disparaît. */
+function useDictation(onText, onHeard) {
+  const [mic, setMic] = useState('idle');
+  const [error, setError] = useState('');
+  const latest = useRef({});
+  latest.current = { onText, onHeard };
+  const rec = useRef(null);
+  rec.current ||= new Dictation({
+    onState: setMic, onError: setError, onText: (t) => latest.current.onText?.(t), onHeard: () => latest.current.onHeard?.(),
+  });
+  useEffect(() => {
+    // Quitter l'appli ou verrouiller le téléphone coupe aussi le micro.
+    const hide = () => { if (document.visibilityState !== 'visible') rec.current.cancel(); };
+    document.addEventListener('visibilitychange', hide);
+    return () => { document.removeEventListener('visibilitychange', hide); rec.current.cancel(); };
+  }, []);
+  return { mic, error, start: (lang) => { setError(''); rec.current.start(lang); }, finish: () => rec.current.finish(), cancel: () => rec.current.cancel() };
+}
+
+const MicIcon = () => html`<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="2.5" width="6" height="12" rx="3" fill="currentColor"/><path d="M5 11.5a7 7 0 0 0 14 0M12 18.5V22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>`;
+
+/** À toi de répondre : micro ou clavier, puis validation. */
+function MyTurn({ state, send, now }) {
+  const { buzz } = state;
+  const [text, setText] = useState('');
+  const [voice, setVoice] = useState(speechSupported() && answerWith() === 'voice');
+  const [lang, setLang] = useState(voiceLang());
+  const [sent, setSent] = useState(false);
+  const [lost, setLost] = useState(false);
+  const input = useRef(null);
+  const dictation = useDictation(setText);
+  const { mic, error } = dictation;
+  const over = useNow(now, true) >= state.endsAt;
+  const team = teamOf(state, buzz.teamId);
+  const wanted = missing(state);
+  useEffect(() => { if (over) dictation.cancel(); }, [over]);
+  useEffect(() => { if (!voice) input.current?.focus(); }, [voice]);
+  // Sans nouvelle du serveur, on rend la main : l'envoi a pu se perdre avec la connexion.
+  useEffect(() => {
+    if (!sent) return undefined;
+    const t = setTimeout(() => { setSent(false); setLost(true); }, 3000);
+    return () => clearTimeout(t);
+  }, [sent]);
+  const submit = (e) => {
+    e.preventDefault();
+    if (!text.trim() || over || sent) return;
+    dictation.cancel();
+    const ok = send({ t: 'answer', idx: state.idx, buzz: buzz.id, text });
+    setSent(ok);
+    setLost(!ok);
+  };
+  const choose = (value) => { dictation.cancel(); answerWith(value); setVoice(value === 'voice'); };
+  const talking = mic !== 'idle';
+  const status = { starting: 'Autorise le micro si on te le demande…', listening: 'Je t’écoute, parle !', transcribing: 'Transcription en cours…' }[mic]
+    || (text ? 'Vérifie, corrige si besoin, puis valide' : `Touche le micro et dis ${list(wanted)}`);
+  return html`<section class=${`my-turn ${talking ? 'live' : ''}`} style=${`--c:${team?.color || 'var(--sun)'}`} aria-label="À toi de répondre">
+    <header><${Ring} state=${state} now=${now}>${(s) => html`<b role="timer">${s}</b>`}<//>
+      <div><h2>${over ? 'Temps écoulé' : 'À toi de répondre !'}</h2><p>${team ? `Tu joues pour ${team.name}. ` : ''}Trouve ${list(wanted)}.</p></div></header>
+    ${voice && html`<button type="button" class=${`mic ${mic}`} disabled=${over || sent} aria-pressed=${talking}
+        aria-label=${talking ? 'Arrêter la dictée' : text ? 'Recommencer la dictée' : 'Dicter ma réponse'}
+        onClick=${() => (talking ? dictation.finish() : dictation.start(lang))}><${MicIcon} /></button>
+      <p class="mic-status" role="status">${status}</p>`}
+    <form class="write" onSubmit=${submit}>
+      <input ref=${input} aria-label="Ta réponse" placeholder=${wanted.length > 1 ? 'Titre, artiste ou les deux' : wanted[0] === 'artist' ? 'Artiste' : 'Titre, film ou série'}
+        value=${text} maxlength="120" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="send" disabled=${over}
+        onInput=${(e) => { dictation.cancel(); setText(e.target.value); }} />
+      <button class="btn main" disabled=${over || sent || !text.trim()}>${sent ? 'Envoi…' : 'Valider'}</button>
+    </form>
+    ${(error || lost) && html`<p class="near" role="alert">${lost ? 'Connexion instable : ta réponse n’est pas encore partie. Valide de nouveau.' : speechError(error)}</p>`}
+    <p class="hint">Une seule réponse par buzz.</p>
+    ${speechSupported() && html`<div class="row voice-row">
+      ${voice && html`<${LangSwitch} lang=${lang} setLang=${(l) => { dictation.cancel(); setLang(l); }} />`}
+      <button type="button" class="textlink" onClick=${() => choose(voice ? 'keyboard' : 'voice')}>${voice ? 'Clavier seulement' : 'Répondre au micro'}</button></div>`}
+    ${voice && html`<p class="hint small">${PRIVACY}</p>`}
+  </section>`;
+}
+
+/** Salon d'attente : chacun choisit sa façon de répondre et peut essayer son micro. */
+export function VoiceSetup() {
+  const supported = speechSupported();
+  const [choice, setChoice] = useState(supported ? answerWith() : 'keyboard');
+  const [status, setStatus] = useState(supported ? 'ask' : 'unsupported');
+  const [lang, setLang] = useState(voiceLang());
+  const [heard, setHeard] = useState('');
+  const { mic, error, start, finish, cancel } = useDictation(setHeard, () => setStatus('ready'));
+  useEffect(() => { let on = true; micStatus().then((s) => on && setStatus(s)); return () => { on = false; }; }, []);
+  useEffect(() => { if (error === 'not-allowed') setStatus('denied'); if (error === 'audio-capture') setStatus('none'); }, [error]);
+  const [tone, label] = MIC[status];
+  const pick = (value) => { cancel(); answerWith(value); setChoice(value); };
+  return html`<section class="voice-setup panel">
+    <h2>Au buzzer, tu réponds…</h2>
+    <div class="formats">
+      <button type="button" class=${`btn ${choice === 'voice' ? 'main' : ''}`} aria-pressed=${choice === 'voice'} disabled=${!supported} onClick=${() => pick('voice')}>Au micro</button>
+      <button type="button" class=${`btn ${choice === 'keyboard' ? 'main' : ''}`} aria-pressed=${choice === 'keyboard'} onClick=${() => pick('keyboard')}>Au clavier</button>
+    </div>
+    <p class=${`mic-state ${tone}`} role="status"><i aria-hidden="true"></i>${label}</p>
+    ${!supported && html`<p class="hint">Ce navigateur ne sait pas transcrire la voix. Tu joueras au clavier, sans rien changer d’autre.</p>`}
+    ${supported && choice === 'voice' && html`
+      <${LangSwitch} lang=${lang} setLang=${(l) => { cancel(); setLang(l); }} />
+      <button type="button" class="btn" onClick=${() => { if (mic !== 'idle') return finish(); setHeard(''); return start(lang); }}>${mic === 'idle' ? 'Tester mon micro' : mic === 'starting' ? 'Autorise le micro…' : 'Je t’écoute, dis un titre'}</button>
+      ${heard && html`<p>J’ai compris : <b>« ${heard} »</b></p>`}
+      ${error && html`<p class="near" role="alert">${speechError(error)}</p>`}
+      <p class="hint small">${PRIVACY} Le clavier reste toujours disponible.</p>`}
+  </section>`;
+}
