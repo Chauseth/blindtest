@@ -96,6 +96,11 @@ input[type=checkbox], input[type=radio] { accent-color: var(--ink); width: 1.25r
 .tag.ok { background: #bfeccf; }
 .offline { position: fixed; inset: 0 0 auto; z-index: 9; background: var(--bad); color: #fff; padding: .6rem; text-align: center; font-weight: 700; }
 
+/* Retour à l'accueil, dans l'en-tête des écrans de partie */
+.leave { display: inline-flex; align-items: center; justify-content: center; gap: .45rem; flex: none; min-width: 44px; min-height: 44px; padding: 0 .7rem; border: 1px solid var(--line); border-radius: 14px; background: var(--card); color: var(--ink); font-size: 1rem; font-weight: 700; }
+.leave:hover { background: var(--line); }
+.tv > header .leave { align-self: center; }
+
 /* Pages simples */
 .logo { display: inline-flex; align-items: center; gap: .5rem; font-weight: 800; font-size: 1.2rem; text-decoration: none; min-height: 44px; }
 .logo i, .home h1 i { width: 1.25em; height: 1.25em; border-radius: 50%; background: var(--red); border: .2em solid var(--ink); flex: none; }
@@ -252,7 +257,7 @@ input.edit.title { font-size: 1.5rem; font-weight: 800; font-stretch: 85%; }
 /* Joueur */
 .player { min-height: 100dvh; background: var(--c); display: flex; flex-direction: column; transition: background-color .3s; }
 .player > header { display: flex; justify-content: space-between; align-items: center; gap: 1rem; padding: max(.8rem, env(safe-area-inset-top)) 1.1rem .8rem; border-bottom: 2px solid var(--ink); }
-.player > header div { display: grid; line-height: 1.2; min-width: 0; overflow-wrap: anywhere; }
+.player > header div { flex: 1; display: grid; line-height: 1.2; min-width: 0; overflow-wrap: anywhere; }
 .player > header strong { font-size: 2rem; line-height: 1; white-space: nowrap; }
 .player > header strong small { font-size: 1rem; }
 .player > main { flex: 1; width: min(100%, 520px); margin: 0 auto; padding: 1.25rem 1.1rem max(1.5rem, env(safe-area-inset-bottom)); display: grid; gap: 1.1rem; align-content: safe center; justify-items: center; }
@@ -337,6 +342,8 @@ input.edit.title { font-size: 1.5rem; font-weight: 800; font-stretch: 85%; }
   .tv > main { align-items: start; }
 }
 @media (max-width: 720px) {
+  .player > header .leave { padding: 0; }
+  .player > header .leave span { display: none; }
   .deck { grid-template-columns: minmax(0, 1fr); }
   .track { grid-template-columns: 2rem 1fr; }
   .track > :nth-child(n + 3) { grid-column: 2; }

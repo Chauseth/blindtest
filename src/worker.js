@@ -125,12 +125,13 @@ async function createRoom(data, env) {
   const evening = config && drawRounds(lists, config);
   if (evening && evening.plan.length !== config.length) return fail('Une manche est vide après retrait des doublons. Change de thème ou réduis le nombre de morceaux.');
   const tracks = evening ? evening.tracks : data.random ? draw(lists, count) : lists.flat();
+  const themes = rounds ? [] : ids.map((id) => sources.get(id).name);
   const pool = data.random || rounds ? { lists, count, rounds: config || null } : null;
   for (let i = 0; i < 20; i++) {
     const code = Array.from(crypto.getRandomValues(new Uint8Array(4)), (n) => LETTERS[n % LETTERS.length]).join('');
     const ownerToken = crypto.randomUUID();
     const room = env.ROOMS.get(env.ROOMS.idFromName(code));
-    if (await room.create({ ...data, group: key, secretQueue, plan: evening?.plan, tracks, code, ownerToken }, pool)) return json({ code, ownerToken });
+    if (await room.create({ ...data, group: key, secretQueue, plan: evening?.plan, themes, tracks, code, ownerToken }, pool)) return json({ code, ownerToken });
   }
   return fail('Impossible de créer la partie, réessaie.', 503);
 }

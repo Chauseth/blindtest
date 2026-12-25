@@ -92,7 +92,7 @@ const multiplier = (state) => currentRound(state)?.rule === 'double' ? 2 : 1;
 export const formatOf = (state) => state.mode !== 'auto' ? 'host'
   : (currentRound(state)?.answer || state.answer) === 'buzz' ? 'buzz' : 'free';
 
-export function createGame({ code, ownerToken, mode, answer, answerTime, sound, tracks, teams, points, duration, race, tolerance, plan, secretQueue }) {
+export function createGame({ code, ownerToken, mode, answer, answerTime, sound, tracks, teams, points, duration, race, tolerance, plan, themes, secretQueue }) {
   const state = {
     code,
     ownerToken,
@@ -105,6 +105,7 @@ export function createGame({ code, ownerToken, mode, answer, answerTime, sound, 
     race: !!race && answer !== 'buzz',
     tolerance: ['strict', 'loose'].includes(tolerance) ? tolerance : 'normal',
     plan: plan || [],
+    themes: (themes || []).map((name) => clean(name, 60)).filter(Boolean),
     secretQueue: !!secretQueue,
     phase: 'lobby',
     tracks: cleanTracks(tracks),
@@ -706,7 +707,7 @@ export function ownerAction(state, msg, now, online = []) {
       if (auto || state.plan?.length) return false;
       const added = cleanTracks(msg.tracks).slice(0, MAX_TRACKS - state.tracks.length);
       if (!added.length) return false;
-      state.tracks.push(...added);
+      state.tracks.push(...added.map((t) => ({ ...t, added: true })));
       if (state.idx < 0 && state.phase === 'ready') goTo(state, 0, now);
       return true;
     }
@@ -763,6 +764,8 @@ export function view(state, { role, owner = false, playerId = null }, online = [
     duration: state.clipDuration || state.duration,
     round: currentRound(state) ? { ...currentRound(state), number: state.plan.indexOf(currentRound(state)) + 1, total: state.plan.length } : null,
     plan: state.phase === 'lobby' ? state.plan : undefined,
+    // Hors soirée : les thèmes choisis à la création, jamais celui du morceau en cours (ce serait un indice).
+    themes: track?.added ? [] : state.themes || [],
     upcoming: upcoming ? { ...upcoming, number: state.plan.indexOf(upcoming) + 1 } : undefined,
     tries: revealed && state.mode === 'auto' && state.paid ? showTries(state) : undefined,
     contested: revealed && contested(state),

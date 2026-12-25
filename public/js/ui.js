@@ -26,6 +26,20 @@ export const songs = (n) => `${n} ${n > 1 ? 'morceaux' : 'morceau'}`;
 
 export const Logo = () => html`<${Link} to="/" class="logo"><i aria-hidden="true"></i>Blindtest<//>`;
 
+/** Retour à l'accueil depuis une partie, avec confirmation seulement si elle est en cours. */
+export function Leave({ state, end }) {
+  const leave = () => {
+    const live = !['lobby', 'finished'].includes(state.phase);
+    const after = state.owner && state.mode === 'auto' ? ' La partie se met en pause, tu pourras la reprendre depuis l’accueil.'
+      : state.owner || state.me ? ' Tu pourras reprendre la partie depuis l’accueil.' : '';
+    if (!live || confirm(`Revenir à l’accueil ?${after}`)) go('/');
+  };
+  if (end) return html`<div class="controls"><button type="button" class="btn" onClick=${leave}>Retour à l’accueil</button></div>`;
+  return html`<button type="button" class="leave" aria-label="Revenir à l’accueil" onClick=${leave}>
+    <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M3 11.5 12 4l9 7.5M5.5 9.5V20h13V9.5M10 20v-5.5h4V20"/></svg>
+    <span>Accueil</span></button>`;
+}
+
 /** Connexion à une partie : renvoie l'état reçu du serveur. */
 export function useRoom(code, params) {
   const [state, setState] = useState(null);
@@ -278,8 +292,18 @@ export function Intro({ state, now }) {
 
 export const Upcoming = ({ state }) => state.upcoming && html`<p class="programme"><small>Ensuite, manche ${state.upcoming.number} · ${roundMode(state, state.upcoming)}</small><b>${state.upcoming.name}</b></p>`;
 
+/** Les thèmes de la partie : tous dans la salle d'attente, en abrégé pendant le jeu pour laisser la place au buzzer. */
+function Themes({ state }) {
+  const { themes = [], phase } = state;
+  if (!themes.length || phase === 'finished') return null;
+  const short = phase !== 'lobby' && themes.length > 3;
+  return html`<div class="programme"><small>${themes.length > 1 ? `${themes.length} catégories mélangées` : 'Catégorie'}</small>
+    <b>${short ? `${themes.slice(0, 2).join(', ')} et ${themes.length - 2} autres` : themes.join(', ')}</b></div>`;
+}
+
 export function Round({ state }) {
   const r = state.round;
+  if (!state.plan?.length && !r) return html`<${Themes} state=${state} />`;
   if (state.phase === 'lobby' && state.plan?.length) return html`<ol class="programme plan">${state.plan.map((x) => html`<li><b>${x.name}</b><small>${roundMode(state, x)}</small></li>`)}</ol>`;
   if (!r || state.phase === 'finished') return null;
   return html`<div class="programme" role="status"><small>Manche ${r.number}/${r.total} · ${roundMode(state, r)}</small>

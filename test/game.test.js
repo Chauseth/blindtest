@@ -396,3 +396,19 @@ test('pause et contestation ne se gênent pas, et un départ général se repren
   assert.ok(own({ t: 'play' }, 20000));
   assert.ok(g.endsAt > 20000);
 });
+
+test('le thème de la partie est rappelé à tous, sans désigner celui du morceau en cours', () => {
+  const tracks = [{ videoId: 'aaaaaaaaaaa', title: 'Un', sourceId: 'x' }];
+  const g = createGame({ code: 'BCDF', ownerToken: 'o', mode: 'host', tracks, themes: ['Années 80', 'Rock'] });
+  for (const role of ['player', 'tv', 'host']) assert.deepEqual(view(g, { role }).themes, ['Années 80', 'Rock']);
+  ownerAction(g, { t: 'start' }, 0);
+  assert.deepEqual(view(g, { role: 'player' }).themes, ['Années 80', 'Rock']);
+  // Un morceau ajouté en direct n'appartient à aucun des thèmes annoncés.
+  ownerAction(g, { t: 'addTracks', tracks: [{ videoId: 'bbbbbbbbbbb', title: 'Deux' }] }, 0);
+  ownerAction(g, { t: 'next' }, 0);
+  assert.deepEqual(view(g, { role: 'player' }).themes, []);
+  // Une partie ouverte avant cette évolution n'a pas de thèmes enregistrés.
+  delete g.themes;
+  ownerAction(g, { t: 'goto', idx: 0 }, 0);
+  assert.deepEqual(view(g, { role: 'player' }).themes, []);
+});

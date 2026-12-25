@@ -1,4 +1,4 @@
-import { Intro, Upcoming, Report, Round, SoundCheck, Answer, AutoControls, Disc, Gone, Link, Offline, Podium, Scores, Timer, html, joinUrl, Copy, ranking, useEffect, useLast, useNow, useRef, useRoom, useState, useYouTube } from './ui.js';
+import { Intro, Leave, Upcoming, Report, Round, SoundCheck, Answer, AutoControls, Disc, Gone, Link, Offline, Podium, Scores, Timer, html, joinUrl, Copy, ranking, useEffect, useLast, useNow, useRef, useRoom, useState, useYouTube } from './ui.js';
 import { closeMic, BuzzButton, BuzzGame, Targets, MicReady, Result, VoiceSetup, usePress, useResult } from './buzz.js';
 import { remember } from './home.js';
 import { nickname, ownerToken, playerToken } from './store.js';
@@ -34,7 +34,7 @@ export function PlayerPage({ code }) {
   const standing = state.phase === 'reveal' && html`<div class="standing"><${Scores} rows=${ranking(state)} state=${state} me=${me.unit} /></div>`;
   return html`<div class="player" style=${`--c:${team?.color || '#ffe9b0'}`}>
     <${Offline} online=${online} />
-    <header><div><b>${me.name}</b><small>${team?.name || (state.teams.length ? 'Sans équipe' : 'En solo')}</small></div><strong>${mine?.score ?? 0}<small> pt${Math.abs(mine?.score) > 1 ? 's' : ''}</small></strong></header>
+    <header><${Leave} state=${state} /><div><b>${me.name}</b><small>${team?.name || (state.teams.length ? 'Sans équipe' : 'En solo')}</small></div><strong>${mine?.score ?? 0}<small> pt${Math.abs(mine?.score) > 1 ? 's' : ''}</small></strong></header>
     <main class=${`${duo ? 'duo' : ''} ${phones ? 'with-disc' : ''}`}>
       <div class="slot">
         <${Round} state=${state} />
@@ -61,6 +61,7 @@ export function PlayerPage({ code }) {
         ${!phones && standing}
         ${live && !standing && html`<div class="live-scores"><${Scores} rows=${ranking(state)} state=${state} me=${me.unit} /></div>`}
         ${state.mode === 'auto' && !answering && html`<${AutoControls} state=${state} send=${send} />`}
+        ${state.phase === 'finished' && html`<${Leave} state=${state} end />`}
       </div>
     </main>
   </div>`;
@@ -75,6 +76,7 @@ function Join({ code, error, join }) {
       <input id="name" value=${name} maxlength="20" autocomplete="nickname" autofocus onInput=${(e) => setName(e.target.value)} />
       <p class="error" role="alert">${error}</p>
       <button class="btn main wide" disabled=${!name.trim()}>Entrer dans la partie ${code}</button>
+      <${Link} to="/" class="btn quiet">Retour à l’accueil<//>
     </form>
   </main>`;
 }

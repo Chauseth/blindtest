@@ -361,7 +361,37 @@ async function buzzer() {
   await rival.shot('buzzer-fin');
 }
 
-const results = await Promise.allSettled([hosted(), auto(), blocked(), ready(), buzzer()]);
+/** Le thème reste affiché, et l'accueil est accessible depuis tous les écrans, en cours de partie comme à la fin. */
+async function leaving() {
+  const owner = await phone('partant');
+  await owner.goto(BASE);
+  const { code, ownerToken } = await owner.evaluate(async () => (await fetch('/api/rooms', { method: 'POST', body: JSON.stringify({
+    mode: 'auto', answer: 'buzz', sound: 'phones', listIds: ['catalog-annees-80', 'catalog-annees-90', 'catalog-rock', 'catalog-disco'], random: true, count: 2, teams: 0, duration: 60, points: { title: 1, artist: 1 } }) })).json());
+  await owner.evaluate(([c, t]) => { localStorage.setItem(`bt:owner:${c}`, t); localStorage.setItem('bt:answer', 'keyboard'); }, [code, ownerToken]);
+  await enter(owner, code, 'Max');
+  const rival = await device('rival-pc', { viewport: { width: 1360, height: 768 } });
+  await enter(rival, code, 'Lou');
+  const tv = await device('tele-thème', { viewport: { width: 1600, height: 900 } });
+  await tv.goto(`${BASE}/ecran/${code}`);
+  await owner.locator('.programme').filter({ hasText: 'Disco' }).waitFor();
+  await owner.shot('theme-salle');
+  await owner.button('Lancer la partie à 2').click();
+  await owner.locator('.buzzer:enabled').waitFor();
+  for (const page of [owner, rival, tv]) assert.match(await page.locator('.programme').textContent(), /4 catégories mélangées\s*Années 80, Années 90 et 2 autres/);
+  await Promise.all([owner.shot('theme-telephone'), rival.shot('theme-ordinateur'), tv.shot('theme-tele')]);
+  await owner.button('Revenir à l’accueil').click();
+  await owner.waitForURL(`${BASE}/`);
+  await rival.locator('.buzz-label').filter({ hasText: 'Pause' }).waitFor();
+  await owner.getByRole('link', { name: `Reprendre la partie ${code}` }).click();
+  await owner.button('Reprendre').click();
+  await rival.locator('.buzzer:enabled').waitFor();
+  await owner.button('Terminer').click();
+  for (const page of [owner, rival, tv]) await page.button('Retour à l’accueil').waitFor();
+  await Promise.all([owner.shot('fin-telephone'), rival.shot('fin-ordinateur'), tv.shot('fin-tele')]);
+  for (const page of [owner, rival, tv]) { await page.button('Retour à l’accueil').click(); await page.getByLabel('Code de la partie').waitFor(); }
+}
+
+const results = await Promise.allSettled([hosted(), auto(), blocked(), ready(), buzzer(), leaving()]);
 for (const [name, page] of pages) if (await page.evaluate(() => window.RELOADED)) errors.push(`${name}: lecteur rechargé en cours de partie`);
 // On ne laisse pas de listes d'essai derrière soi, surtout sur un vrai site.
 await Promise.all(listPages.map((page) => page.evaluate(async () => {
@@ -369,6 +399,6 @@ await Promise.all(listPages.map((page) => page.evaluate(async () => {
   for (const list of await (await fetch(base)).json()) await fetch(`${base}/${list.id}?version=${list.updated}`, { method: 'DELETE' });
 }).catch(() => {})));
 await browser.close();
-['animée', 'sans animateur', 'son bloqué', 'listes toutes prêtes', 'au buzzer automatique'].forEach((n, i) => console.log(results[i].status === 'fulfilled' ? `ok  partie ${n}` : `KO  partie ${n}\n${results[i].reason.stack}`));
+['animée', 'sans animateur', 'son bloqué', 'listes toutes prêtes', 'au buzzer automatique', 'quittée puis reprise'].forEach((n, i) => console.log(results[i].status === 'fulfilled' ? `ok  partie ${n}` : `KO  partie ${n}\n${results[i].reason.stack}`));
 if (errors.length) console.log('Erreurs de page :', errors);
 process.exit(errors.length || results.some((r) => r.status === 'rejected') ? 1 : 0);

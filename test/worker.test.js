@@ -75,6 +75,15 @@ test('la création accepte les thèmes et protège les prochains titres de la fi
   assert.equal(view(g,{role:'tv'}).tracks,null);
 });
 
+test('une partie retient le nom des thèmes choisis, sauf en soirée où chaque manche a le sien', async () => {
+  const { call, room } = fixture();
+  room.create = async (options) => { room.options = options; return true; };
+  await call('rooms','POST',{ mode:'auto', listIds:['catalog-rock','catalog-disco'], random:true, themes:['Intrus'] });
+  assert.deepEqual(room.options.themes, ['catalog-rock','catalog-disco'].map((id) => catalog.find((l) => l.id === id).name));
+  await call('rooms','POST',{ mode:'auto', rounds:[{ id:'catalog-rock', count:2 },{ id:'catalog-disco', count:2 }], themes:['Intrus'] });
+  assert.deepEqual(room.options.themes, []);
+});
+
 test('conflit de versions et déplacement entre deux listes personnelles', async () => {
   const { call } = fixture();
   const track = { videoId:'xxxxxxxxxxx', title:'Exemple', artist:'Artiste', titleAliases:'Test', start:4, end:14 };
