@@ -271,3 +271,12 @@ test('buzzer : déconnexions et alarmes, sans jamais laisser la partie en attent
   assert.deepEqual([g.phase,g.left,g.endsAt],['playing',left,null]);
   assert.equal(alarm,g.expires,'plus aucune alarme de jeu');
 });
+
+test('vote pour passer : le départ d’un joueur peut suffire à la majorité', async () => {
+  const { g, sockets:[a,b], owner, room } = await reportingRoom();
+  await room.webSocketMessage(a, JSON.stringify({ t:'skip', idx:0, on:true }));
+  assert.equal(g.phase,'playing');
+  room.ctx.getWebSockets = () => [a,owner];
+  await room.webSocketClose(b);
+  assert.deepEqual([g.phase,g.last.kind],['reveal','skip']);
+});

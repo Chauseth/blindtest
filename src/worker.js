@@ -1,5 +1,5 @@
 import { DurableObject } from 'cloudflare:workers';
-import { away, back, clean, cleanTracks, createGame, draw, drawRounds, suspend, int, join, mayControl, nextDeadline, ownerAction, playerAction, reportTrack, tick, view } from './game.js';
+import { away, back, clean, cleanTracks, createGame, draw, drawRounds, suspend, int, join, mayControl, nextDeadline, ownerAction, playerAction, reportTrack, settleSkip, tick, view } from './game.js';
 
 import { catalog, summary, clipRef } from './catalog.js';
 import { isBase } from '../public/js/catalog.js';
@@ -309,6 +309,7 @@ export class Room extends DurableObject {
       return;
     }
     tick(this.game, Math.max(Date.now(), deadline), this.online());
+    settleSkip(this.game, Date.now(), this.online());
     await this.save();
     this.broadcast();
   }
@@ -423,6 +424,7 @@ export class Room extends DurableObject {
       if (!changed && control) changed = ownerAction(this.game, msg, now, this.online());
     }
     if (!changed) return;
+    settleSkip(this.game, now, this.online());
     // On diffuse avant d'écrire pour que le buzzer paraisse instantané.
     this.broadcast();
     await this.save();
@@ -438,7 +440,8 @@ export class Room extends DurableObject {
     const online = this.online(ws);
     const missing = who.playerId && !online.includes(who.playerId) && away(this.game, who.playerId, now);
     const stopped = (!online.length || (who.owner && !this.hasOwner(ws))) && suspend(this.game, now);
-    if (missing || stopped) await this.save();
+    const skipped = settleSkip(this.game, now, online);
+    if (missing || stopped || skipped) await this.save();
     this.broadcast(ws);
   }
 

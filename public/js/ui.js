@@ -341,10 +341,33 @@ function Review({ state, send }) {
   </section>`;
 }
 
+/** Vote pour passer le morceau. La fenêtre de confirmation ne bloque ni la musique ni le chronomètre. */
+function Skip({ state, send }) {
+  const dialog = useRef(null);
+  const { idx, me, skip } = state;
+  const { votes, needed, mine } = skip;
+  const vote = (on) => () => { dialog.current?.close(); send({ t: 'skip', idx, on }); };
+  const count = `${votes} vote${votes > 1 ? 's' : ''} sur ${needed} pour passer`;
+  if (!me) return votes > 0 && html`<p class="wait" role="status">${count}</p>`;
+  if (state.teams.length > 0 && !me.teamId) return null;
+  return html`<div class="skip">
+    ${mine ? html`<button type="button" class="btn" onClick=${vote(false)}>Annuler mon vote</button>`
+      : html`<button type="button" class="btn" aria-haspopup="dialog" onClick=${() => dialog.current.showModal()}>Passer</button>`}
+    ${votes > 0 && html`<small role="status">${count}</small>`}
+    <dialog ref=${dialog} aria-labelledby="skip-title">
+      <h2 id="skip-title">Passer ce morceau ?</h2>
+      <p class="hint">${needed > 1 ? `La réponse s’affiche dès que ${needed} joueurs sont d’accord. La musique continue en attendant.` : 'La réponse s’affiche tout de suite.'}</p>
+      <button class="btn main" type="button" onClick=${vote(true)}>${needed > 1 ? 'Voter pour passer' : 'Passer'}</button>
+      <button class="btn quiet" type="button" onClick=${() => dialog.current.close()}>Continuer à chercher</button>
+    </dialog>
+  </div>`;
+}
+
 export function AutoControls({ state, send }) {
   const { phase, owner } = state;
-  const review = phase === 'reveal' && html`<${Review} state=${state} send=${send} />`;
-  if (!owner) return html`${review}${phase === 'reveal' && state.paused && !state.contested && html`<p class="wait" role="status">En pause, le créateur relancera la partie.</p>`}`;
+  const review = phase === 'reveal' && html`${state.last?.kind === 'skip' && html`<p class="wait" role="status">Morceau passé par vote.</p>`}<${Review} state=${state} send=${send} />`;
+  const skip = phase === 'playing' && !state.paused && state.skip && html`<${Skip} key=${state.idx} state=${state} send=${send} />`;
+  if (!owner) return html`${review}${skip && html`<div class="controls">${skip}</div>`}${phase === 'reveal' && state.paused && !state.contested && html`<p class="wait" role="status">En pause, le créateur relancera la partie.</p>`}`;
   const act = (t) => () => send({ t });
   const sound = owner && html`<label class="check"><input type="checkbox" checked=${state.sound === 'phones'} onChange=${(e) => send({ t: 'sound', sound: e.target.checked ? 'phones' : 'main' })} /> Jouer la musique sur les téléphones</label>`;
   if (phase === 'lobby') {
@@ -363,7 +386,7 @@ export function AutoControls({ state, send }) {
       ? html`<button class="btn main" onClick=${act('play')}>Reprendre</button>`
       : html`<button class="btn" onClick=${act('pause')}>Pause</button>`)}
     ${phase === 'reveal' && !pending && html`<button class="btn" onClick=${act('next')}>Morceau suivant</button>`}
-    ${owner && phase === 'playing' && html`<button class="btn" onClick=${act('reveal')}>Voir la réponse</button>`}
+    ${skip}
     ${owner && html`<button class="btn quiet" onClick=${() => confirm('Terminer la partie maintenant ?') && send({ t: 'finish' })}>Terminer</button>`}
   </div>${sound}`;
 }

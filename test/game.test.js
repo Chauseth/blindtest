@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { COUNTDOWN, drawRounds, suspend, cleanTracks, createGame, draw, join, mayControl, ownerAction, playerAction, tick, view } from '../src/game.js';
+import { COUNTDOWN, REVEAL, drawRounds, suspend, cleanTracks, createGame, draw, join, mayControl, ownerAction, playerAction, settleSkip, tick, view } from '../src/game.js';
 import { catalogue } from '../src/catalog.js';
 import { formatTime, guessTrack, matchAnswer, parseLinks, parseTime } from '../public/js/text.js';
 
@@ -15,7 +15,10 @@ function setup(options = {}) {
   const [t1, t2] = Object.keys(g.teams);
   if (t1) { a.teamId = t1; b.teamId = t1; c.teamId = t2; }
   const online = [a.id, b.id, c.id];
-  return { g, a, b, c, t1, t2, own: (msg, now) => ownerAction(g, msg, now, online), act: (p, msg, now) => playerAction(g, p, msg, now, online) };
+  const act = (p, msg, now) => playerAction(g, p, msg, now, online);
+  // Deux voix sur trois : la réponse s'affiche.
+  const skip = (now) => [a, b].every((p) => act(p, { t: 'skip', idx: g.idx, on: true }, now));
+  return { g, a, b, c, t1, t2, online, skip, act, own: (msg, now) => ownerAction(g, msg, now, online) };
 }
 
 test('le buzz met en pause au bon endroit et un seul joueur gagne', () => {
@@ -54,7 +57,7 @@ test('titre puis artiste, points choisis par l’animateur', () => {
 
 test('les joueurs ne reçoivent ni titre ni vidéo avant la révélation', () => {
   for (const mode of ['host', 'auto']) {
-    const { g, a, own } = setup({ mode });
+    const { g, a, own, skip } = setup({ mode });
     own({ t: 'start' }, 0); own({ t: 'play' }, 0);
     for (const who of [{ role: 'player', playerId: a.id }, { role: 'tv' }, { role: 'tv', owner: true }, { role: 'host', owner: true }]) {
       if (mode === 'host' && who.role === 'host') continue;
@@ -62,7 +65,8 @@ test('les joueurs ne reçoivent ni titre ni vidéo avant la révélation', () =>
     }
     const player = JSON.stringify(view(g, { role: 'player', playerId: a.id }));
     assert.doesNotMatch(player, /aaaaaaaaaaa|token-|bbbbbbbbbbb/);
-    own({ t: 'reveal' }, 5000);
+    if (mode === 'host') own({ t: 'reveal' }, 5000);
+    else skip(5000);
     assert.equal(view(g, { role: 'player', playerId: a.id }).track.title, 'Bohemian Rhapsody');
   }
   const { g, a, own } = setup({ sound: 'phones' });
@@ -131,17 +135,61 @@ test('seul le premier marque', () => {
 });
 
 test('seul le créateur pilote la partie automatique', () => {
-  const { g, a, own } = setup({ mode: 'auto' });
+  const { g, a, own, skip } = setup({ mode: 'auto' });
   const may = (t) => mayControl(g, { owner: false, player: a }, { t });
   for (const t of ['start', 'pause', 'play','review']) assert.equal(may(t), false);
   assert.ok(mayControl(g, { owner: true }, { t: 'pause' }));
   own({ t: 'start' }, 0);
   for (const t of ['score', 'kick', 'reveal', 'finish', 'next', 'sound']) assert.equal(may(t), false, t);
-  own({ t: 'reveal' }, 6000);
+  skip(6000);
   assert.equal(may('next'), false);
   assert.equal(mayControl(g, { owner: false, player: undefined }, { t: 'pause' }), false);
   const hosted = setup();
   assert.equal(mayControl(hosted.g, { owner: false, player: hosted.a }, { t: 'play' }), false);
+});
+
+test('passer un morceau : il faut plus de la moitié des joueurs connectés', () => {
+  for (const answer of ['free', 'buzz']) {
+    const { g, a, b, c, own, act } = setup({ mode: 'auto', answer });
+    const vote = { t: 'skip', idx: 0, on: true };
+    const seen = (p) => view(g, { role: 'player', playerId: p.id }, [a.id, b.id, c.id]).skip;
+    own({ t: 'start' }, 0);
+    assert.equal(own({ t: 'reveal' }, 5000), false, 'le créateur ne décide plus seul');
+    assert.ok(act(a, vote, 5000));
+    assert.equal(act(a, vote, 5001), false, 'une seule voix par joueur');
+    assert.deepEqual([g.phase, g.play.at], ['playing', COUNTDOWN], 'la musique continue');
+    assert.deepEqual([seen(a), seen(b)], [{ votes: 1, needed: 2, mine: true }, { votes: 1, needed: 2, mine: false }]);
+    assert.ok(act(a, { ...vote, on: false }, 5100), 'vote retiré');
+    assert.ok(act(b, vote, 5200));
+    assert.equal(g.phase, 'playing');
+    assert.equal(act(c, { ...vote, idx: 1 }, 5300), false, 'vote d’un autre morceau');
+    own({ t: 'pause' }, 5400);
+    assert.equal(act(c, vote, 5500), false, 'pas pendant la pause');
+    own({ t: 'play' }, 5600);
+    assert.ok(act(c, vote, 6000));
+    assert.deepEqual([g.phase, g.last.kind, g.endsAt], ['reveal', 'skip', 6000 + REVEAL]);
+    assert.equal(act(a, vote, 6100), false);
+    tick(g, g.endsAt);
+    assert.deepEqual([g.idx, seen(b)], [1, { votes: 0, needed: 2, mine: false }], 'les votes repartent de zéro');
+  }
+});
+
+test('passer un morceau : égalité, départs, retardataire sans équipe et partie déjà ouverte', () => {
+  const { g, a, b, c, own, online } = setup({ mode: 'auto' });
+  own({ t: 'start' }, 0);
+  delete g.skips;
+  const vote = (p, now, on) => playerAction(g, p, { t: 'skip', idx: 0, on: true }, now, on);
+  const late = join(g, { name: 'Dan', token: 'token-dan' }).player;
+  assert.equal(vote(late, 5000, [...online, late.id]), false, 'sans équipe, on ne joue pas encore');
+  assert.ok(vote(a, 5000, [a.id, a.id, b.id, late.id]), 'deux onglets ne comptent qu’une fois');
+  assert.equal(g.phase, 'playing', 'une voix sur deux ne suffit pas');
+  assert.equal(settleSkip(g, 5500, [b.id, c.id]), false, 'la voix d’un absent ne compte pas');
+  assert.ok(settleSkip(g, 6000, [a.id]), 'le départ des autres rend la majorité');
+  assert.equal(g.phase, 'reveal');
+  assert.equal(settleSkip(g, 6001, [a.id]), false);
+  const hosted = setup();
+  hosted.own({ t: 'start' }, 0); hosted.own({ t: 'play' }, 0);
+  assert.equal(hosted.act(hosted.a, { t: 'skip', idx: 0, on: true }, 1000), false, 'l’animateur garde la main');
 });
 
 test('retour avec le même téléphone, pseudos uniques', () => {
@@ -308,13 +356,13 @@ test('variantes, tolérance et fin personnalisée', () => {
 });
 
 test('contester la réponse de n’importe qui, sans double attribution', () => {
-  const { g, a, b, c, t1, own, act } = setup({ mode: 'auto' });
+  const { g, a, b, c, t1, own, act, skip } = setup({ mode: 'auto' });
   own({ t: 'start' }, 0);
   act(a, { t: 'answer', idx: 0, text: 'ma réponse' }, 6000);
   const claim = { t: 'claim', idx: 0, n: 0 };
   assert.equal(act(c, claim, 6100), false, 'pas avant la révélation');
   assert.equal(view(g, { role: 'player', playerId: b.id }).tries, undefined);
-  own({ t: 'reveal' }, 6500);
+  skip(6500);
   assert.equal(act(c, { ...claim, n: 4 }, 7000), false);
   assert.ok(act(c, claim, 7000), 'un adversaire peut contester');
   assert.equal(act(b, claim, 7001), false, 'une seule fois');
@@ -343,10 +391,10 @@ test('réponses libres : refuser une bonne réponse retire ses points et rend le
 });
 
 test('seul le premier marque : refuser le premier donne le point au deuxième', () => {
-  const { g, a, c, own, act } = setup({ mode: 'auto', race: true });
+  const { g, a, c, own, act, skip } = setup({ mode: 'auto', race: true });
   own({ t: 'start' }, 0);
   for (const p of [a, c]) act(p, { t: 'answer', idx: 0, text: 'Queen' }, 6000);
-  own({ t: 'reveal' }, 6500);
+  skip(6500);
   own({ t: 'review', idx: 0, n: 0, parts: [] }, 7000);
   assert.deepEqual([a.score, c.score, g.found.artist], [0, 1, 'Cléo']);
 });
@@ -361,13 +409,13 @@ test('beaucoup de mauvaises réponses : seules les dernières sont gardées, jam
 });
 
 test('morceau commencé avant cette évolution : on joue normalement, sans correction possible', () => {
-  const { g, a, own, act } = setup({ mode: 'auto' });
+  const { g, a, own, act, skip } = setup({ mode: 'auto' });
   own({ t: 'start' }, 0);
   delete g.paid; delete g.tries;
   assert.ok(act(a, { t: 'answer', idx: 0, text: 'Queen' }, 6000));
   assert.equal(a.score, 1);
   g.claims = { [a.id]: { text: 'x', status: 'pending' } };
-  own({ t: 'reveal' }, 6500);
+  skip(6500);
   assert.equal(act(a, { t: 'claim', idx: 0, n: 0 }, 6600), false);
   assert.equal(own({ t: 'review', idx: 0, n: 0, parts: [] }, 6600), false);
   assert.ok(own({ t: 'next' }, 6700), 'une ancienne demande ne bloque pas la suite');
@@ -375,10 +423,10 @@ test('morceau commencé avant cette évolution : on joue normalement, sans corre
 
 test('pause sur l’écran de la réponse : le morceau suivant attend la reprise', () => {
   for (const answer of ['free', 'buzz']) {
-    const { g, a, own, act } = setup({ mode: 'auto', answer });
+    const { g, a, own, act, skip } = setup({ mode: 'auto', answer });
     const seen = () => view(g, { role: 'player', playerId: a.id }).paused;
     own({ t: 'start' }, 0);
-    own({ t: 'reveal' }, 6000);
+    skip(6000);
     assert.equal(seen(), false);
     assert.ok(own({ t: 'pause' }, 8000));
     assert.equal(own({ t: 'pause' }, 8001), false, 'double clic');
@@ -394,10 +442,10 @@ test('pause sur l’écran de la réponse : le morceau suivant attend la reprise
 });
 
 test('pause et contestation ne se gênent pas, et un départ général se reprend', () => {
-  const { g, a, own, act } = setup({ mode: 'auto', tracks: [{ ...TRACKS[0], end: 40 }, TRACKS[1]] });
+  const { g, a, own, act, skip } = setup({ mode: 'auto', tracks: [{ ...TRACKS[0], end: 40 }, TRACKS[1]] });
   own({ t: 'start' }, 0);
   act(a, { t: 'answer', idx: 0, text: 'ma réponse' }, 6000);
-  own({ t: 'reveal' }, 6500);
+  skip(6500);
   own({ t: 'pause' }, 7000);
   assert.ok(act(a, { t: 'claim', idx: 0, n: 0 }, 7100));
   assert.equal(own({ t: 'play' }, 7200), false, 'la contestation d’abord');

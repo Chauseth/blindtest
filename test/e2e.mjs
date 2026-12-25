@@ -391,7 +391,44 @@ async function leaving() {
   for (const page of [owner, rival, tv]) { await page.button('Retour à l’accueil').click(); await page.getByLabel('Code de la partie').waitFor(); }
 }
 
-const results = await Promise.allSettled([hosted(), auto(), blocked(), ready(), buzzer(), leaving()]);
+/** Passer un morceau : chacun vote avec une confirmation, et la musique continue jusqu'à la majorité. */
+async function voting() {
+  const owner = await phone('voteur');
+  await owner.goto(BASE);
+  const { code, ownerToken } = await owner.evaluate(async () => (await fetch('/api/rooms', { method: 'POST', body: JSON.stringify({
+    mode: 'auto', answer: 'free', sound: 'phones', listIds: ['catalog-annees-80'], random: true, count: 2, teams: 0, duration: 60, points: { title: 1, artist: 1 } }) })).json());
+  await owner.evaluate(([c, t]) => localStorage.setItem(`bt:owner:${c}`, t), [code, ownerToken]);
+  await enter(owner, code, 'Max');
+  const rival = await phone('votant');
+  await enter(rival, code, 'Lou');
+  const third = await device('votant-pc', { viewport: { width: 1360, height: 768 } });
+  await enter(third, code, 'Zoé');
+  await owner.button('Lancer la partie à 3').click();
+  await owner.waitForFunction(() => window.yt?.state === 1);
+  assert.equal(await owner.button('Voir la réponse').count(), 0);
+  // Un clic par erreur ne vote pas.
+  await rival.button('Passer').tap();
+  await waitText(rival, 'Passer ce morceau ?');
+  await rival.shot('passer-confirmation');
+  await rival.button('Continuer à chercher').tap();
+  await rival.getByText('Passer ce morceau ?').waitFor({ state: 'hidden' });
+  assert.equal(await owner.getByText('sur 2 pour passer').count(), 0);
+  await rival.button('Passer').tap();
+  await rival.button('Voter pour passer').tap();
+  for (const page of [owner, rival, third]) await waitText(page, '1 vote sur 2 pour passer');
+  await Promise.all([owner.shot('passer-createur'), rival.shot('passer-vote'), third.shot('passer-ordinateur')]);
+  await rival.button('Annuler mon vote').tap();
+  await owner.getByText('sur 2 pour passer').waitFor({ state: 'detached' });
+  await rival.button('Passer').tap();
+  await rival.button('Voter pour passer').tap();
+  assert.equal((await yt(owner)).state, 1, 'la musique continue');
+  await third.button('Passer').click();
+  await third.button('Voter pour passer').click();
+  for (const page of [owner, rival, third]) await waitText(page, 'Morceau passé par vote.');
+  await owner.shot('passer-reponse');
+}
+
+const results = await Promise.allSettled([hosted(), auto(), blocked(), ready(), buzzer(), leaving(), voting()]);
 for (const [name, page] of pages) if (await page.evaluate(() => window.RELOADED)) errors.push(`${name}: lecteur rechargé en cours de partie`);
 // On ne laisse pas de listes d'essai derrière soi, surtout sur un vrai site.
 await Promise.all(listPages.map((page) => page.evaluate(async () => {
@@ -399,6 +436,6 @@ await Promise.all(listPages.map((page) => page.evaluate(async () => {
   for (const list of await (await fetch(base)).json()) await fetch(`${base}/${list.id}?version=${list.updated}`, { method: 'DELETE' });
 }).catch(() => {})));
 await browser.close();
-['animée', 'sans animateur', 'son bloqué', 'listes toutes prêtes', 'au buzzer automatique', 'quittée puis reprise'].forEach((n, i) => console.log(results[i].status === 'fulfilled' ? `ok  partie ${n}` : `KO  partie ${n}\n${results[i].reason.stack}`));
+['animée', 'sans animateur', 'son bloqué', 'listes toutes prêtes', 'au buzzer automatique', 'quittée puis reprise', 'avec vote pour passer'].forEach((n, i) => console.log(results[i].status === 'fulfilled' ? `ok  partie ${n}` : `KO  partie ${n}\n${results[i].reason.stack}`));
 if (errors.length) console.log('Erreurs de page :', errors);
 process.exit(errors.length || results.some((r) => r.status === 'rejected') ? 1 : 0);

@@ -244,6 +244,11 @@ input.edit.title { font-size: 1.5rem; font-weight: 800; font-stretch: 85%; }
 .teams select { width: 6.6rem; min-height: 44px; padding: .2rem .4rem; border-color: var(--line); font-size: .95rem; }
 .controls { display: flex; flex-wrap: wrap; gap: .6rem; justify-content: center; }
 
+/* Vote pour passer un morceau */
+.skip { display: grid; gap: .2rem; justify-items: center; }
+.skip small { font-weight: 700; }
+.controls:has(.skip) { align-items: start; }
+
 /* Classement */
 .scores { display: grid; gap: .4rem; width: 100%; }
 .scores li { position: relative; display: flex; align-items: center; gap: .7rem; padding: .55rem .8rem; border-radius: 10px; background: linear-gradient(var(--c), var(--c)) 0 / calc(2.4rem + var(--w) * (100% - 2.4rem)) 100% no-repeat var(--card); color: var(--ink); transition: background-size .5s ease-out; min-height: 52px; }
@@ -414,12 +419,12 @@ input.edit.title { font-size: 1.5rem; font-weight: 800; font-stretch: 85%; }
 }
 .flag:enabled:hover { color: var(--ink); border-color: var(--action); }
 .flag:disabled { opacity: .6; }
-.report dialog {
+.report dialog, .skip dialog {
   color: var(--ink); background: var(--paper); border: 1px solid var(--line);
   padding: 1.3rem; width: min(92vw, 390px); border-radius: var(--r); text-align: left;
 }
-.report dialog[open] { display: grid; gap: .7rem; }
-.report dialog::backdrop { background: #080713b8; }
+.report dialog[open], .skip dialog[open] { display: grid; gap: .7rem; }
+.report dialog::backdrop, .skip dialog::backdrop { background: #080713b8; }
 .report .sent, .reports-live { font-weight: 700; font-size: .95rem; }
 .reports-live { background: var(--action); color: var(--action-ink); padding: .4rem .7rem; border-radius: .7rem; }
 .issues { padding: .8rem 1rem; border-radius: var(--r); border: 1px solid var(--line); background: var(--card); }

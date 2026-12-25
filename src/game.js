@@ -123,6 +123,7 @@ export function createGame({ code, ownerToken, mode, answer, answerTime, sound, 
     answers: {},
     tries: [],
     paid: [],
+    skips: [],
     broken: [],
     last: null,
   };
@@ -299,6 +300,7 @@ function goTo(state, idx, now) {
   state.claims = {};
   state.tries = [];
   state.paid = [];
+  state.skips = [];
   // Le résultat du morceau précédent ne doit pas réapparaître, même si une nouvelle partie reprend au même numéro.
   if (state.last?.at) state.last = { id: state.last.id };
   for (const p of Object.values(state.players)) { delete p.reply; }
@@ -427,6 +429,26 @@ export function reportTrack(state, who, msg) {
 
 const canPlay = (state, player) => !Object.keys(state.teams).length || !!state.teams[player.teamId];
 
+/** Vote pour passer le morceau : seuls comptent les joueurs connectés, et il en faut plus de la moitié. */
+function skipVote(state, online) {
+  const voters = Object.values(state.players).filter((p) => online.includes(p.id) && canPlay(state, p));
+  return {
+    votes: voters.filter((p) => state.skips?.includes(p.id)).length,
+    needed: Math.floor(voters.length / 2) + 1,
+  };
+}
+
+/** Affiche la réponse si la majorité est d'accord. À revoir après chaque départ, qui abaisse le nombre de voix nécessaires. */
+export function settleSkip(state, now, online) {
+  if (state.mode !== 'auto' || state.phase !== 'playing' || state.left !== null) return false;
+  const { votes, needed } = skipVote(state, online);
+  if (votes < needed) return false;
+  note(state, 'skip', { idx: state.idx, at: now });
+  state.play.at = Math.min(state.play.at, now);
+  reveal(state, now);
+  return true;
+}
+
 /** Applique l'action d'un joueur. Renvoie true si l'état a changé. */
 export function playerAction(state, player, msg, now, online = []) {
   const format = formatOf(state);
@@ -486,6 +508,16 @@ export function playerAction(state, player, msg, now, online = []) {
       player.reply = { id: (player.reply?.id || 0) + 1, text, gained, late, near, points, combo, first, bonus: multiplier(state) };
       const units = new Set(Object.values(state.players).filter((p) => online.includes(p.id) && (!Object.keys(state.teams).length || state.teams[p.teamId])).map((p) => unitOf(state, p)));
       if (gained.length && [...units].every(complete)) reveal(state, now);
+      return true;
+    }
+    case 'skip': {
+      if (state.mode !== 'auto' || state.phase !== 'playing' || state.left !== null || msg.idx !== state.idx
+          || now >= state.endsAt || !canPlay(state, player)) return false;
+      const skips = (state.skips ||= []);
+      if (skips.includes(player.id) === !!msg.on) return false;
+      if (msg.on) skips.push(player.id);
+      else skips.splice(skips.indexOf(player.id), 1);
+      settleSkip(state, now, online);
       return true;
     }
     case 'broken': {
@@ -618,8 +650,8 @@ export function ownerAction(state, msg, now, online = []) {
       goTo(state, msg.idx, now);
       return true;
     case 'reveal':
-      if (!['ready', 'playing', 'buzzed'].includes(state.phase) || !state.tracks[state.idx]) return false;
-      if (auto && (state.left !== null || state.phase === 'buzzed')) { state.left = null; state.play.at = now; }
+      // Sans animateur, la réponse avant l'heure se décide par un vote (voir « skip »).
+      if (auto || !['ready', 'playing', 'buzzed'].includes(state.phase) || !state.tracks[state.idx]) return false;
       reveal(state, now);
       return true;
     case 'broken':
@@ -794,6 +826,7 @@ export function view(state, { role, owner = false, playerId = null }, online = [
     blocked: state.blocked,
     blockedUntil: state.blockedUntil ?? null,
     found: state.found,
+    skip: state.mode === 'auto' && state.phase === 'playing' ? { ...skipVote(state, online), mine: !!me && !!state.skips?.includes(me.id) } : undefined,
     // Ce qu'il y a à trouver : certains morceaux n'ont qu'un titre, comme les musiques de films.
     asks: track ? { title: !!track.title, artist: !!track.artist } : null,
     answered: revealed || state.phase === 'playing' || format === 'buzz' ? Object.fromEntries(Object.entries(state.answers).map(([u, a]) => [u, { title: !!a.title, artist: !!a.artist }])) : {},
