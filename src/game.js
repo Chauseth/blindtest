@@ -318,6 +318,7 @@ function reveal(state, now) {
 
 function finish(state) {
   state.phase = 'finished';
+  state.left = null;
   unblock(state);
   state.play = { pos: 0, at: null };
   state.endsAt = null;
@@ -524,9 +525,12 @@ function scheduleClip(state) {
   }
 }
 
+const contested = (state) => Object.values(state.claims || {}).some((c) => c.status === 'pending');
+
 function settle(state, claim, parts, now) {
   claim.status = parts.length ? 'accepted' : 'rejected';
-  if (Object.values(state.claims).every((c) => c.status !== 'pending')) state.endsAt = now + REVEAL;
+  // Une pause demandée par le créateur tient jusqu'à ce qu'il reprenne.
+  if (state.left === null && !contested(state)) state.endsAt = now + REVEAL;
   return true;
 }
 
@@ -583,6 +587,13 @@ export function ownerAction(state, msg, now, online = []) {
       finish(state);
       return true;
     case 'play':
+      if (auto && state.phase === 'reveal') {
+        if (state.endsAt !== null || contested(state)) return false;
+        state.endsAt = now + (state.left ?? REVEAL);
+        state.left = null;
+        if (!state.tracks[state.idx].end) state.play.at = now;
+        return true;
+      }
       if (auto) {
         if (state.left === null || state.phase !== 'playing') return false;
         state.play.at = now;
@@ -596,6 +607,13 @@ export function ownerAction(state, msg, now, online = []) {
       scheduleClip(state);
       return true;
     case 'pause':
+      if (auto && state.phase === 'reveal') {
+        if (state.endsAt === null || now >= state.endsAt) return false;
+        state.left = Math.max(1000, state.endsAt - now);
+        state.endsAt = null;
+        pause(state, now);
+        return true;
+      }
       if (state.play.at === null || (state.endsAt !== null && now >= state.endsAt)) return false;
       if (auto) {
         if (state.phase !== 'playing' || now < state.play.at) return false;
@@ -611,7 +629,7 @@ export function ownerAction(state, msg, now, online = []) {
       scheduleClip(state);
       return true;
     case 'next':
-      if (state.phase === 'reveal' && Object.values(state.claims || {}).some((c) => c.status === 'pending')) return false;
+      if (state.phase === 'reveal' && contested(state)) return false;
       if (state.phase === 'lobby' || state.phase === 'finished') return false;
       goTo(state, state.idx + 1, now);
       return true;
@@ -775,7 +793,8 @@ export function view(state, { role, owner = false, playerId = null }, online = [
     play: hears && track && state.phase !== 'finished' ? { ...state.play, videoId: track.videoId } : null,
     startsAt: state.mode === 'auto' && state.phase === 'playing' ? state.play.at : null,
     endsAt: state.endsAt,
-    paused: state.left !== null || (state.phase === 'playing' && state.play.at === null),
+    paused: state.left !== null || (state.phase === 'playing' && state.play.at === null)
+      || (state.mode === 'auto' && revealed && state.endsAt === null),
     left: state.left,
     track: track && (host || revealed) ? track : null,
     tracks: host ? (state.secretQueue

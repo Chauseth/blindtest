@@ -314,7 +314,7 @@ function Review({ state, send }) {
 export function AutoControls({ state, send }) {
   const { phase, owner } = state;
   const review = phase === 'reveal' && html`<${Review} state=${state} send=${send} />`;
-  if (!owner) return review;
+  if (!owner) return html`${review}${phase === 'reveal' && state.paused && html`<p class="wait" role="status">En pause, le créateur relancera la partie.</p>`}`;
   const act = (t) => () => send({ t });
   const sound = owner && html`<label class="check"><input type="checkbox" checked=${state.sound === 'phones'} onChange=${(e) => send({ t: 'sound', sound: e.target.checked ? 'phones' : 'main' })} /> Jouer la musique sur les téléphones</label>`;
   if (phase === 'lobby') {
@@ -327,11 +327,12 @@ export function AutoControls({ state, send }) {
   if (phase === 'finished') {
     return html`<div class="controls">${owner && html`<button class="btn" onClick=${act('lobby')}>Changer les équipes</button>`}<button class="btn main" onClick=${act('start')}>Rejouer</button></div>`;
   }
+  const pending = Object.values(state.claims || {}).some((c) => c.status === 'pending');
   return html`${review}<div class="controls">
-    ${phase === 'playing' && (state.paused
+    ${(phase === 'playing' || (phase === 'reveal' && !pending)) && (state.paused
       ? html`<button class="btn main" onClick=${act('play')}>Reprendre</button>`
       : html`<button class="btn" onClick=${act('pause')}>Pause</button>`)}
-    ${phase === 'reveal' && !Object.values(state.claims || {}).some((c) => c.status === 'pending') && html`<button class="btn" onClick=${act('next')}>Morceau suivant</button>`}
+    ${phase === 'reveal' && !pending && html`<button class="btn" onClick=${act('next')}>Morceau suivant</button>`}
     ${owner && phase === 'playing' && html`<button class="btn" onClick=${act('reveal')}>Voir la réponse</button>`}
     ${owner && html`<button class="btn quiet" onClick=${() => confirm('Terminer la partie maintenant ?') && send({ t: 'finish' })}>Terminer</button>`}
   </div>${sound}`;

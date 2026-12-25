@@ -311,3 +311,40 @@ test('contestation liée aux vraies tentatives, sans double attribution', () => 
   assert.equal(a.score, 1);
   assert.ok(g.endsAt > 9000);
 });
+
+test('pause sur l’écran de la réponse : le morceau suivant attend la reprise', () => {
+  for (const answer of ['free', 'buzz']) {
+    const { g, a, own, act } = setup({ mode: 'auto', answer });
+    const seen = () => view(g, { role: 'player', playerId: a.id }).paused;
+    own({ t: 'start' }, 0);
+    own({ t: 'reveal' }, 6000);
+    assert.equal(seen(), false);
+    assert.ok(own({ t: 'pause' }, 8000));
+    assert.equal(own({ t: 'pause' }, 8001), false, 'double clic');
+    assert.deepEqual([g.phase, g.endsAt, g.left, g.play.at, seen()], ['reveal', null, 7000, null, true]);
+    assert.equal(tick(g, 900000), false);
+    assert.ok(own({ t: 'play' }, 60000));
+    assert.equal(own({ t: 'play' }, 60001), false);
+    assert.deepEqual([g.endsAt, g.left, g.play.at], [67000, null, 60000]);
+    own({ t: 'pause' }, 61000);
+    assert.ok(own({ t: 'next' }, 62000));
+    assert.deepEqual([g.idx, g.phase, g.left], [1, 'playing', null]);
+  }
+});
+
+test('pause et contestation ne se gênent pas, et un départ général se reprend', () => {
+  const { g, a, own, act } = setup({ mode: 'auto', tracks: [{ ...TRACKS[0], end: 40 }, TRACKS[1]] });
+  own({ t: 'start' }, 0);
+  act(a, { t: 'answer', idx: 0, text: 'ma réponse' }, 6000);
+  own({ t: 'reveal' }, 6500);
+  own({ t: 'pause' }, 7000);
+  assert.ok(act(a, { t: 'claim', idx: 0, text: 'ma réponse' }, 7100));
+  assert.equal(own({ t: 'play' }, 7200), false, 'la contestation d’abord');
+  own({ t: 'review', idx: 0, playerId: a.id, parts: [] }, 8000);
+  assert.equal(g.endsAt, null, 'toujours en pause');
+  assert.ok(own({ t: 'play' }, 9000));
+  assert.equal(g.play.at, null, 'extrait terminé : la musique ne repart pas');
+  suspend(g, 10000);
+  assert.ok(own({ t: 'play' }, 20000));
+  assert.ok(g.endsAt > 20000);
+});

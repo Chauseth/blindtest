@@ -16,7 +16,7 @@ Trois façons de jouer :
 4. **Mes listes** regroupe les créations du groupe. Les personnes qui connaissent le code du groupe peuvent les consulter et les modifier. Le catalogue intégré est séparé. Seuls les thèmes et leurs tailles sont affichés, y compris pour les anciennes copies intégrées.
 5. Les amis rejoignent avec le QR code ou le code à quatre lettres. Les joueurs sans équipe sont répartis au départ. En cours de jeu, les nouveaux arrivants doivent choisir une équipe.
 
-En mode automatique, seul le créateur pilote la partie. Les joueurs peuvent contester une de leurs dix dernières propositions pendant la révélation. Le créateur peut accorder les points manquants, sans bonus. Ces propositions sont effacées au changement de morceau.
+En mode automatique, seul le créateur pilote la partie. Il peut mettre en pause pendant l’extrait ou sur l’écran de la réponse, pour retarder le morceau suivant. Les joueurs peuvent contester une de leurs dix dernières propositions pendant la révélation. Le créateur peut accorder les points manquants, sans bonus. Ces propositions sont effacées au changement de morceau.
 
 Les variantes de réponse sont séparées par un point-virgule dans l’éditeur. Pour les fichiers CSV, utilise le modèle produit par l’export. La fin de l’extrait limite la durée du morceau. Le contrôle des vidéos utilise les métadonnées et ne garantit pas la lecture sur chaque appareil.
 
