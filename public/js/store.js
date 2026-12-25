@@ -18,6 +18,7 @@ export const lastRoom = (value) => {
 /** Façon de répondre au buzzer automatique ('voice' ou 'keyboard') et langue de la dictée, propres à chaque appareil. */
 export const answerWith = (value) => (value === undefined ? (read('answer') === 'keyboard' ? 'keyboard' : 'voice') : write('answer', value));
 export const voiceLang = (value) => (value === undefined ? (read('lang') === 'en-US' ? 'en-US' : 'fr-FR') : write('lang', value));
+export const micChoice = { get: () => read('mic'), set: (id) => write('mic', id) };
 
 const WORDS = [
   ['disco', 'vinyle', 'tempo', 'refrain', 'micro', 'platine', 'guitare', 'synthe', 'tambour', 'karaoke'],

@@ -1,7 +1,11 @@
 // Écrans du buzzer automatique : buzzer, réponse à la voix ou au clavier, résultats.
 import { html, useEffect, useNow, useRef, useState } from './ui.js';
-import { Dictation, MIC, micStatus, speechError, speechSupported } from './speech.js';
-import { answerWith, voiceLang } from './store.js';
+import { Dictation, MIC, Mic, installModel, micStatus, modelState, speechError, speechSupported } from './speech.js';
+import { answerWith, micChoice, voiceLang } from './store.js';
+
+/** Un seul micro pour toute la partie, partagé entre le salon et les réponses. */
+const device = new Mic(globalThis, micChoice);
+export const closeMic = () => device.close();
 
 const WORDS = { title: 'le titre', artist: 'l’artiste' };
 const KEYS = ['title', 'artist'];
@@ -96,7 +100,8 @@ export function BuzzGame({ state, send, now }) {
     ${result ? html`<${Result} state=${state} last=${result} me=${me} />` : html`<p class="buzz-label short" role="status">${label}</p>`}
     <button class=${`buzzer ${open ? 'open' : ''} ${blocked && !soon ? 'blocked' : ''}`} disabled=${!open} onPointerDown=${press} onClick=${press}
       aria-label=${open ? 'Buzz' : 'Buzzer verrouillé'}><span>${blocked && !soon ? html`<b>${Math.min(5, seconds)}</b>` : 'Buzz'}</span></button>
-    <p class="wait">${blocked ? `Tu pourras rebuzzer dans un instant, ou dès qu’${me.teamId ? 'une autre équipe' : 'une autre personne'} se trompe.` : remains(state) || `Morceau ${state.idx + 1} sur ${state.total}`}</p>`;
+    <p class="wait">${blocked ? `Tu pourras rebuzzer dans un instant, ou dès qu’${me.teamId ? 'une autre équipe' : 'une autre personne'} se trompe.` : remains(state) || `Morceau ${state.idx + 1} sur ${state.total}`}</p>
+    <${MicReady} />`;
 }
 
 /** Vu par tous les autres : qui répond, et combien de temps il lui reste. */
@@ -121,7 +126,7 @@ function LangSwitch({ lang, setLang }) {
 }
 
 /** Une dictée liée à l'écran : elle s'arrête toujours quand il disparaît. */
-function useDictation(onText, onHeard) {
+function useDictation(onText, onHeard, patience) {
   const [mic, setMic] = useState('idle');
   const [error, setError] = useState('');
   const latest = useRef({});
@@ -129,7 +134,7 @@ function useDictation(onText, onHeard) {
   const rec = useRef(null);
   rec.current ||= new Dictation({
     onState: setMic, onError: setError, onText: (t) => latest.current.onText?.(t), onHeard: () => latest.current.onHeard?.(),
-  });
+  }, globalThis, patience, device);
   useEffect(() => {
     // Quitter l'appli ou verrouiller le téléphone coupe aussi le micro.
     const hide = () => { if (document.visibilityState !== 'visible') rec.current.cancel(); };
@@ -137,6 +142,32 @@ function useDictation(onText, onHeard) {
     return () => { document.removeEventListener('visibilitychange', hide); rec.current.cancel(); };
   }, []);
   return { mic, error, start: (lang) => { setError(''); rec.current.start(lang); }, finish: () => rec.current.finish(), cancel: () => rec.current.cancel() };
+}
+
+function useMic() {
+  const [, refresh] = useState(0);
+  useEffect(() => device.watch(() => refresh((n) => n + 1)), []);
+  return device;
+}
+
+/** Choix du micro, une fois l'autorisation donnée. */
+function MicSelect({ onError }) {
+  const mic = useMic();
+  if (!mic.shared || !mic.live || !mic.devices.length) return null;
+  return html`<label class="mic-select">Micro utilisé<select value=${mic.device} onChange=${(e) => {
+    const el = e.target;
+    mic.open(el.value).then(() => onError?.(''), () => { el.value = mic.device; onError?.('Ce micro n’a pas pu être ouvert. L’ancien reste utilisé.'); });
+  }}>${mic.devices.map((d) => html`<option value=${d.id}>${d.name}</option>`)}</select></label>`;
+}
+
+/** Entre deux buzz : de quoi autoriser le micro à l'avance, pour ne pas y perdre son temps de réponse. */
+function MicReady() {
+  const mic = useMic();
+  const [note, setNote] = useState('');
+  if (!mic.shared || answerWith() !== 'voice') return null;
+  return html`<div class="mic-ready">${mic.live ? html`<${MicSelect} onError=${setNote} />` : html`
+    <button type="button" class="btn small" onClick=${() => mic.open().then(() => setNote(''), () => setNote('Micro refusé ou introuvable. Tu peux répondre au clavier.'))}>Activer mon micro pour la partie</button>`}
+    ${note && html`<p class="near" role="alert">${note}</p>`}</div>`;
 }
 
 const MicIcon = () => html`<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="2.5" width="6" height="12" rx="3" fill="currentColor"/><path d="M5 11.5a7 7 0 0 0 14 0M12 18.5V22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>`;
@@ -171,7 +202,7 @@ function MyTurn({ state, send, now }) {
     setSent(ok);
     setLost(!ok);
   };
-  const choose = (value) => { dictation.cancel(); answerWith(value); setVoice(value === 'voice'); };
+  const choose = (value) => { dictation.cancel(); answerWith(value); if (value !== 'voice') closeMic(); setVoice(value === 'voice'); };
   const talking = mic !== 'idle';
   const status = { starting: 'Autorise le micro si on te le demande…', listening: 'Je t’écoute, parle !', transcribing: 'Transcription en cours…' }[mic]
     || (text ? 'Vérifie, corrige si besoin, puis valide' : `Touche le micro et dis ${list(wanted)}`);
@@ -204,11 +235,30 @@ export function VoiceSetup() {
   const [status, setStatus] = useState(supported ? 'ask' : 'unsupported');
   const [lang, setLang] = useState(voiceLang());
   const [heard, setHeard] = useState('');
-  const { mic, error, start, finish, cancel } = useDictation(setHeard, () => setStatus('ready'));
-  useEffect(() => { let on = true; micStatus().then((s) => on && setStatus(s)); return () => { on = false; }; }, []);
+  const { mic, error, start, finish, cancel } = useDictation(setHeard, () => setStatus('ready'), 30000);
+  const [model, setModel] = useState('ok');
+  const [note, setNote] = useState('');
+  const [busy, setBusy] = useState(false);
+  const here = useRef(true);
+  useEffect(() => () => { here.current = false; }, []);
+  useEffect(() => { let on = true; setModel('ok'); if (supported) modelState(lang).then((m) => on && setModel(m)); return () => { on = false; }; }, [lang]);
+  useEffect(() => { let on = true; micStatus().then((s) => on && setStatus(device.live ? 'ready' : s)); return () => { on = false; }; }, []);
   useEffect(() => { if (error === 'not-allowed') setStatus('denied'); if (error === 'audio-capture') setStatus('none'); }, [error]);
   const [tone, label] = MIC[status];
-  const pick = (value) => { cancel(); answerWith(value); setChoice(value); };
+  const pick = (value) => { cancel(); answerWith(value); if (value !== 'voice') closeMic(); setChoice(value); };
+  const test = async () => {
+    if (mic !== 'idle') { finish(); return; }
+    setHeard(''); setNote('');
+    if (model === 'download') {
+      setBusy(true);
+      const ok = await installModel(lang);
+      if (!here.current) return;
+      setBusy(false);
+      if (!ok) { setNote('Le module de dictée n’a pas été installé. Réessaie, ou joue au clavier.'); return; }
+      setModel('ok');
+    }
+    start(lang);
+  };
   return html`<section class="voice-setup panel">
     <h2>Au buzzer, tu réponds…</h2>
     <div class="formats">
@@ -219,7 +269,11 @@ export function VoiceSetup() {
     ${!supported && html`<p class="hint">Ce navigateur ne sait pas transcrire la voix. Tu joueras au clavier, sans rien changer d’autre.</p>`}
     ${supported && choice === 'voice' && html`
       <${LangSwitch} lang=${lang} setLang=${(l) => { cancel(); setLang(l); }} />
-      <button type="button" class="btn" onClick=${() => { if (mic !== 'idle') return finish(); setHeard(''); return start(lang); }}>${mic === 'idle' ? 'Tester mon micro' : mic === 'starting' ? 'Autorise le micro…' : 'Je t’écoute, dis un titre'}</button>
+      ${model === 'download' && html`<p class="hint">Ton navigateur doit d’abord télécharger son module de dictée. Fais-le maintenant plutôt que pendant la partie.</p>`}
+      ${model === 'unavailable' && html`<p class="near">Ton navigateur ne sait pas dicter dans cette langue, ou sa dictée est désactivée.</p>`}
+      <button type="button" class="btn" disabled=${busy} onClick=${test}>${busy ? 'Installation du module…' : mic === 'idle' ? (model === 'download' ? 'Installer et tester mon micro' : 'Tester mon micro') : mic === 'starting' ? 'Autorise le micro…' : 'Je t’écoute, dis un titre'}</button>
+      <${MicSelect} onError=${setNote} />
+      ${note && html`<p class="near" role="alert">${note}</p>`}
       ${heard && html`<p>J’ai compris : <b>« ${heard} »</b></p>`}
       ${error && html`<p class="near" role="alert">${speechError(error)}</p>`}
       <p class="hint small">${PRIVACY} Le clavier reste toujours disponible.</p>`}

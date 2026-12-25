@@ -1,5 +1,5 @@
 import { Intro, Upcoming, Report, Round, SoundCheck, Answer, AutoControls, Disc, Gone, Link, Offline, Podium, Scores, Timer, html, joinUrl, Copy, ranking, useEffect, useLast, useNow, useRef, useRoom, useState, useYouTube } from './ui.js';
-import { BuzzGame, Result, VoiceSetup, usePress, useResult } from './buzz.js';
+import { closeMic, BuzzGame, Result, VoiceSetup, usePress, useResult } from './buzz.js';
 import { remember } from './home.js';
 import { nickname, ownerToken, playerToken } from './store.js';
 import { keepAwake, play } from './sound.js';
@@ -12,6 +12,7 @@ export function PlayerPage({ code }) {
   const phones = !!me && state.sound === 'phones';
   const yt = useYouTube(phones ? state : null, now, { volume, onBroken: () => state && send({ t: 'broken', idx: state.idx }) });
   useEffect(keepAwake, []);
+  useEffect(() => closeMic, []);
   useEffect(() => { if (me) remember(code, `/${code}`); }, [me?.id]);
   useLast(state?.last, (l) => { if (l.playerId === me?.id) { play[l.kind]?.(); navigator.vibrate?.(['wrong', 'timeout'].includes(l.kind) ? [60, 60, 60] : 80); } });
 

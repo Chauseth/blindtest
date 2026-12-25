@@ -1,7 +1,7 @@
 // Dictée : un faux moteur de reconnaissance remplace celui du navigateur.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Dictation, micStatus, speechError, speechSupported } from '../public/js/speech.js';
+import { Dictation, Mic, installModel, micStatus, modelState, speechError, speechSupported } from '../public/js/speech.js';
 
 function fake({ onStart } = {}) {
   const made = [];
@@ -45,7 +45,7 @@ test('annulation : le micro est coupé et les résultats tardifs sont ignorés',
 });
 
 test('refus, absence de micro, silence et bruit : un message, et la main est rendue', () => {
-  for (const [error, expected] of [['not-allowed', 'not-allowed'], ['service-not-allowed', 'not-allowed'], ['audio-capture', 'audio-capture'], ['network', 'network'], ['no-speech', 'no-speech']]) {
+  for (const [error, expected] of [['not-allowed', 'not-allowed'], ['service-not-allowed', 'service-not-allowed'], ['audio-capture', 'audio-capture'], ['network', 'network'], ['no-speech', 'no-speech']]) {
     const { made, log, dictation } = fake();
     dictation.start();
     made[0].onerror({ error }); made[0].onend();
@@ -87,4 +87,109 @@ test('état du micro dans le salon', async () => {
   assert.equal(await micStatus(scope('prompt')), 'ask');
   assert.equal(await micStatus(scope('denied')), 'denied');
   assert.equal(await micStatus(scope(null)), 'ask');
+});
+
+/** Ordinateur avec deux micros : chaque ouverture compte comme une fenêtre d'autorisation. */
+function desktop({ refuse, userAgent = 'Firefox/160.0' } = {}) {
+  const asked = [];
+  const started = [];
+  const saved = { value: null };
+  class SpeechRecognition {
+    static async available() { return 'available'; }
+    start(track) { started.push([track, track?.enabled]); }
+    stop() {}
+    abort() {}
+  }
+  const scope = { SpeechRecognition, navigator: { userAgent, mediaDevices: {
+    getUserMedia: async ({ audio }) => {
+      const id = audio.deviceId?.exact;
+      asked.push(id);
+      if (refuse || id === 'disparu') throw Object.assign(Error('non'), { name: refuse || 'OverconstrainedError' });
+      const track = { readyState: 'live', enabled: true, getSettings: () => ({ deviceId: id || 'defaut' }), stop() { this.readyState = 'ended'; } };
+      return { getAudioTracks: () => [track] };
+    },
+    enumerateDevices: async () => [{ kind: 'audioinput', deviceId: 'defaut', label: 'Webcam' }, { kind: 'audioinput', deviceId: 'wave', label: 'Elgato Wave' }, { kind: 'audiooutput', deviceId: 'x' }],
+  } } };
+  const mic = new Mic(scope, { get: () => saved.value, set: (id) => { saved.value = id; } });
+  const errors = [];
+  const dictate = () => new Dictation({ onError: (e) => errors.push(e) }, scope, 1000, mic);
+  return { scope, mic, asked, started, saved, errors, dictate };
+}
+const settle = () => new Promise((ok) => setTimeout(ok, 5));
+
+test('une seule autorisation pour toute la partie, micro coupé entre deux réponses', async () => {
+  const { mic, asked, started, dictate } = desktop();
+  for (let i = 0; i < 3; i++) {
+    const dictation = dictate();
+    dictation.start();
+    await settle();
+    assert.equal(started.length, i + 1);
+    assert.deepEqual(started[i], [mic.track, true]);
+    dictation.cancel();
+    assert.equal(mic.track.enabled, false);
+    assert.ok(mic.live);
+  }
+  assert.equal(asked.length, 1);
+  mic.close();
+  assert.equal(mic.live, false);
+});
+
+test('le micro choisi est utilisé, retenu, et remplacé s’il a disparu', async () => {
+  const { mic, asked, started, saved, dictate } = desktop();
+  await mic.open();
+  assert.deepEqual(mic.devices.map((d) => d.name), ['Webcam', 'Elgato Wave']);
+  const old = mic.track;
+  await mic.open('wave');
+  assert.deepEqual([old.readyState, mic.device, saved.value], ['ended', 'wave', 'wave']);
+  const dictation = dictate();
+  dictation.start();
+  assert.equal(started[0][0].getSettings().deviceId, 'wave');
+  dictation.cancel();
+  mic.close();
+  await mic.open();
+  assert.equal(asked.at(-1), 'wave', 'retrouvé à la partie suivante');
+  mic.close();
+  saved.value = 'disparu';
+  await mic.open();
+  assert.equal(mic.device, 'defaut');
+});
+
+test('autorisation accordée trop tard ou refusée : rien ne s’écoute, la main est rendue', async () => {
+  const late = desktop();
+  const dictation = late.dictate();
+  dictation.start();
+  dictation.cancel();
+  await settle();
+  assert.equal(late.started.length, 0);
+  assert.deepEqual([late.mic.live, late.mic.track.enabled], [true, false], 'prêt pour la prochaine fois');
+  const left = desktop();
+  const opening = left.mic.open();
+  left.mic.close();
+  await assert.rejects(opening);
+  assert.equal(left.mic.live, false, 'page quittée : micro refermé');
+  for (const [refuse, code] of [['NotAllowedError', 'not-allowed'], ['NotFoundError', 'audio-capture']]) {
+    const no = desktop({ refuse });
+    no.dictate().start();
+    await settle();
+    assert.deepEqual(no.errors, [code]);
+  }
+});
+
+test('téléphone : le navigateur garde la main sur son micro', async () => {
+  const { mic, asked, started, dictate } = desktop({ userAgent: 'Mozilla/5.0 (Linux; Android 16) Chrome/143 Mobile' });
+  assert.equal(mic.shared, false);
+  const dictation = dictate();
+  dictation.start();
+  assert.deepEqual([asked.length, started], [0, [[undefined, undefined]]]);
+  dictation.cancel();
+});
+
+test('module de dictée à télécharger avant la partie', async () => {
+  const scope = (remote, local) => ({ SpeechRecognition: class { static async available({ processLocally }) { return processLocally ? local : remote; } static async install() { throw Error('refusé'); } } });
+  assert.equal(await modelState('fr-FR', scope('unavailable', 'downloadable')), 'download');
+  assert.equal(await modelState('fr-FR', scope('unavailable', 'available')), 'ok');
+  assert.equal(await modelState('fr-FR', scope('available', 'downloadable')), 'ok', 'Chrome dicte sans module');
+  assert.equal(await modelState('fr-FR', scope('unavailable', 'unavailable')), 'unavailable');
+  assert.equal(await modelState('fr-FR', { webkitSpeechRecognition: class {} }), 'ok');
+  assert.equal(await installModel('fr-FR', scope()), false);
 });

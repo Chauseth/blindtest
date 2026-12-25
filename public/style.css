@@ -462,3 +462,5 @@ input.edit.title { font-size: 1.5rem; font-weight: 800; font-stretch: 85%; }
 .tv .ring b { font-size: clamp(2.6rem, 4.5vw, 5rem); }
 .tv .answering h2 { font-size: clamp(2.8rem, 5.5vw, 6rem); }
 .tv .result h2 { font-size: 2em; }
+.mic-select { display: grid; gap: .25rem; width: 100%; font-size: .95rem; text-align: left; }
+.mic-ready { display: grid; gap: .5rem; justify-items: center; width: min(100%, 340px); }

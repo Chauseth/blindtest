@@ -30,7 +30,7 @@ Après une erreur ou un temps écoulé, le joueur ou son équipe est bloqué 5 s
 
 Une contestation accordée donne les points au premier qui avait la bonne réponse. S’ils avaient été gagnés ensuite par une autre équipe, ils lui sont repris.
 
-La dictée est facultative et utilise la reconnaissance vocale du navigateur, qui peut envoyer la voix à son fournisseur. Blindtest n’enregistre aucun son et ne reçoit que le texte validé. Sans reconnaissance vocale (Firefox par exemple), la réponse s’écrit au clavier.
+La dictée est facultative et utilise la reconnaissance vocale du navigateur, qui peut envoyer la voix à son fournisseur. Blindtest n’enregistre aucun son et ne reçoit que le texte validé. Sur ordinateur (Chrome, Edge et Firefox récents), le micro est autorisé une seule fois, puis gardé en sourdine entre deux réponses. Le joueur choisit l’appareil dans le salon ou entre deux buzz. Firefox télécharge d’abord un module de dictée. Sans reconnaissance vocale (Firefox sur Android par exemple), la réponse s’écrit au clavier.
 
 ## Signaler un extrait
 
