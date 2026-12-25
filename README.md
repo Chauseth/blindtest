@@ -16,7 +16,7 @@ Trois façons de jouer :
 4. **Mes listes** regroupe les créations du groupe. Les personnes qui connaissent le code du groupe peuvent les consulter et les modifier. Le catalogue intégré est séparé. Seuls les thèmes et leurs tailles sont affichés, y compris pour les anciennes copies intégrées.
 5. Les amis rejoignent avec le QR code ou le code à quatre lettres. Les joueurs sans équipe sont répartis au départ. En cours de jeu, les nouveaux arrivants doivent choisir une équipe.
 
-En mode automatique, seul le créateur pilote la partie. Il peut mettre en pause pendant l’extrait ou sur l’écran de la réponse, pour retarder le morceau suivant. Les joueurs peuvent contester une de leurs dix dernières propositions pendant la révélation. Le créateur peut accorder les points manquants, sans bonus. Ces propositions sont effacées au changement de morceau.
+En mode automatique, seul le créateur pilote la partie. Il peut mettre en pause pendant l’extrait ou sur l’écran de la réponse, pour retarder le morceau suivant. Après la révélation, tout le monde voit les réponses du morceau et peut en contester une, la sienne ou celle d’un autre. Le créateur tranche dans les deux sens : compter une réponse refusée, ou refuser une réponse comptée. Il peut aussi corriger sans contestation. Les points du morceau sont alors recalculés pour tout le monde, bonus compris, dans l’ordre d’arrivée des réponses. Les dix dernières mauvaises réponses de chaque joueur sont gardées, et tout est effacé au changement de morceau.
 
 Les variantes de réponse sont séparées par un point-virgule dans l’éditeur. Pour les fichiers CSV, utilise le modèle produit par l’export. La fin de l’extrait limite la durée du morceau. Le contrôle des vidéos utilise les métadonnées et ne garantit pas la lecture sur chaque appareil.
 
@@ -27,8 +27,6 @@ Les parties sont conservées pendant 24 heures après la dernière activité. Si
 Le joueur qui a buzzé a 15 secondes pour répondre (réglable de 5 à 30), avec une seule proposition par buzz. Ce temps n’est jamais pris sur l’extrait. Barème par défaut : 1 point pour le titre, 1 pour l’artiste, 3 pour les deux ensemble. Si une moitié seulement est trouvée, la musique reprend pour l’autre.
 
 Après une erreur ou un temps écoulé, le joueur ou son équipe est bloqué 5 secondes, ou jusqu’à ce qu’une autre équipe se trompe. Personne n’est bloqué s’il n’y a pas d’autre équipe connectée. Un joueur déconnecté pendant son tour a 5 secondes pour revenir.
-
-Une contestation accordée donne les points au premier qui avait la bonne réponse. S’ils avaient été gagnés ensuite par une autre équipe, ils lui sont repris.
 
 La dictée est facultative et utilise la reconnaissance vocale du navigateur, qui peut envoyer la voix à son fournisseur. Blindtest n’enregistre aucun son et ne reçoit que le texte validé. Sur ordinateur (Chrome, Edge et Firefox récents), le micro est autorisé une seule fois, puis gardé en sourdine entre deux réponses. Le joueur choisit l’appareil dans le salon ou entre deux buzz. Firefox télécharge d’abord un module de dictée. Sans reconnaissance vocale (Firefox sur Android par exemple), la réponse s’écrit au clavier.
 

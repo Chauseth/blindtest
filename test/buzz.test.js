@@ -212,7 +212,7 @@ test('soirée : les modes alternent, avec les mêmes équipes et un classement c
 
 test('une partie enregistrée avant cette évolution continue en réponses libres', () => {
   const { g, a, act } = setup({ answer: 'free' });
-  for (const k of ['answer', 'answerTime', 'tries', 'awards', 'blockedUntil']) delete g[k];
+  for (const k of ['answer', 'answerTime', 'tries', 'paid', 'blockedUntil']) delete g[k];
   assert.equal(formatOf(g), 'free');
   assert.ok(act(a, { t: 'answer', idx: 0, text: 'Queen' }, T));
   assert.equal(nextDeadline(g), g.endsAt);
@@ -234,30 +234,32 @@ test('la proposition d’un joueur reste secrète pour les autres jusqu’à la 
 });
 
 test('contestation : les points vont au premier qui avait juste, une seule fois', () => {
-  const { g, a, c, t1, t2, buzz, answer, act, own } = setup();
+  const { g, a, b, c, t1, t2, buzz, answer, act, own, see } = setup();
   buzz(a, T);
   answer(a, 'BoRap de Couine', T + 1);
   buzz(c, g.play.at);
   answer(c, BOTH, g.endsAt - 1);
   assert.deepEqual([g.teams[t1].score, g.teams[t2].score], [0, 3]);
-  assert.ok(act(a, { t: 'claim', idx: 0, text: 'BoRap de Couine' }, g.endsAt - 1));
-  assert.deepEqual(view(g, { role: 'tv', owner: true }).claims[a.id].parts, { title: 'Cléo', artist: 'Cléo' });
-  own({ t: 'review', idx: 0, playerId: a.id, parts: ['title', 'artist'] }, 60000);
+  assert.ok(act(b, { t: 'claim', idx: 0, n: 0 }, g.endsAt - 1), 'contestée par un autre joueur');
+  own({ t: 'review', idx: 0, n: 0, parts: ['title', 'artist'] }, 60000);
   assert.deepEqual([g.teams[t1].score, g.teams[t2].score, a.score, c.score], [3, 0, 3, 0]);
   assert.deepEqual(g.found, { title: 'Ana', artist: 'Ana' });
-  // Cléo a répondu après Ana : sa contestation ne peut pas reprendre les points.
-  assert.ok(act(c, { t: 'claim', idx: 0, text: BOTH }, 60001));
-  own({ t: 'review', idx: 0, playerId: c.id, parts: ['title', 'artist'] }, 60002);
-  assert.deepEqual([g.claims[c.id].status, g.teams[t1].score, g.teams[t2].score], ['rejected', 3, 0]);
+  assert.deepEqual(see(b).tries.map((t) => t.points), [3, 0]);
+  assert.equal(see(b).last.kind, undefined, 'plus de bandeau contradictoire');
+  // Refusée à son tour, elle rend les points à Cléo.
+  own({ t: 'review', idx: 0, n: 0, parts: [] }, 60100);
+  assert.deepEqual([a.score, c.score], [0, 3]);
 });
 
-test('contestation d’une moitié : le bonus de la double réponse est repris aussi', () => {
-  const { g, a, c, buzz, answer, act, own } = setup();
+test('contestation d’une moitié, avec points doubles et jugement maintenu', () => {
+  const { g, a, c, buzz, answer, act, own } = setup({ plan: [{ name: 'A', start: 0, count: 2, rule: 'double', answer: 'buzz' }] });
   buzz(a, T); answer(a, 'BoRap', T + 1);
   buzz(c, g.play.at); answer(c, BOTH, g.endsAt - 1);
-  act(a, { t: 'claim', idx: 0, text: 'BoRap' }, g.endsAt - 1);
-  own({ t: 'review', idx: 0, playerId: a.id, parts: ['title'] }, 60000);
-  assert.deepEqual([a.score, c.score], [1, 1]);
+  own({ t: 'review', idx: 0, n: 0, parts: ['title'] }, g.endsAt - 1);
+  assert.deepEqual([a.score, c.score], [2, 2], 'la moitié et le bonus sont repris');
+  assert.ok(act(a, { t: 'claim', idx: 0, n: 1 }, g.endsAt - 1));
+  assert.ok(own({ t: 'review', idx: 0, n: 1, parts: ['title', 'artist'] }, 60001));
+  assert.deepEqual([g.claims[1].status, a.score, c.score], ['rejected', 2, 2]);
 });
 
 test('un ancien résultat ne réapparaît pas quand on rejoue', () => {

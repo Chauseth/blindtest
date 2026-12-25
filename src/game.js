@@ -121,7 +121,7 @@ export function createGame({ code, ownerToken, mode, answer, answerTime, sound, 
     found: {},
     answers: {},
     tries: [],
-    awards: {},
+    paid: [],
     broken: [],
     last: null,
   };
@@ -193,18 +193,8 @@ function answerBuzz(state, player, raw, now, online) {
   const text = clean(raw, 120);
   if (!text) return false;
   const track = state.tracks[state.idx];
-  const unit = unitOf(state, player);
-  const n = (state.tries ||= []).push({ playerId: player.id, text }) - 1;
-  player.attempts = [...(player.attempts || []), text].slice(-10);
-  const gained = [];
-  const near = [];
-  for (const kind of ['title', 'artist']) {
-    if (state.found[kind] || !track[kind]) continue;
-    const result = matchAnswer(text, track[kind], kind, state.tolerance, track[kind + 'Aliases']);
-    if (result === 'exact') gained.push(kind);
-    else if (result === 'close') near.push(kind);
-  }
-  const points = award(state, player, unit, gained, n);
+  const { ok, near } = check(state, text, unitOf(state, player));
+  const { gained, points } = score(state, record(state, player, text, ok));
   player.reply = { id: (player.reply?.id || 0) + 1, text, gained, near, points };
   if (!gained.length) {
     miss(state, 'wrong', now, online);
@@ -224,48 +214,70 @@ function answerBuzz(state, player, raw, now, online) {
   return true;
 }
 
-/** Donne les points du buzzer automatique et retient qui les a eus, pour ne jamais les compter deux fois. */
-function award(state, player, unit, parts, n) {
-  const awards = (state.awards ||= {});
-  const add = (kind, value) => {
-    const points = value * multiplier(state);
-    give(state, player, points);
-    awards[kind] = { playerId: player.id, teamId: player.teamId, unit, points, n };
-    return points;
+const KINDS = ['title', 'artist'];
+
+/** Correction automatique : ce qui est juste, et ce qui s'en approche parmi ce qu'il reste à trouver. */
+function check(state, text, unit) {
+  const track = state.tracks[state.idx];
+  const result = (k) => track[k] && matchAnswer(text, track[k], k, state.tolerance, track[k + 'Aliases']);
+  return {
+    ok: KINDS.filter((k) => result(k) === 'exact'),
+    near: KINDS.filter((k) => !state.answers[unit]?.[k] && !(exclusive(state) && state.found[k]) && result(k) === 'close'),
   };
-  let total = 0;
-  for (const kind of parts) {
-    total += add(kind, state.points[kind]);
-    state.found[kind] = player.name;
-    (state.answers[unit] ||= {})[kind] = player.name;
+}
+
+/** Une information trouvée l'est-elle pour tout le monde ? Oui au buzzer et quand seul le premier marque. */
+const exclusive = (state) => formatOf(state) === 'buzz' || !!state.race;
+
+/** Garde la réponse dans l'ordre d'arrivée : c'est ce qui permet de la contester et de refaire les comptes. */
+function record(state, player, text, ok) {
+  const entry = { playerId: player.id, name: player.name, teamId: player.teamId, unit: unitOf(state, player), text, ok };
+  // Un morceau commencé avant cette évolution n'a pas de journal complet : ses points ne peuvent pas être refaits.
+  if (!state.paid) return entry;
+  const wrong = state.tries.filter((t) => t.playerId === player.id && !t.ok.length);
+  if (wrong.length >= 10) state.tries.splice(state.tries.indexOf(wrong[0]), 1);
+  state.tries.push(entry);
+  return entry;
+}
+
+/** Compte une réponse selon ce qui a déjà été trouvé avant elle. */
+function score(state, entry) {
+  const track = state.tracks[state.idx];
+  const got = (state.answers[entry.unit] ||= {});
+  const shared = exclusive(state);
+  const gained = [];
+  const late = [];
+  for (const kind of KINDS) {
+    if (!entry.ok.includes(kind) || got[kind]) continue;
+    // « Seul le premier marque » : une réponse déjà trouvée ne rapporte plus rien.
+    if (shared && state.found[kind]) { late.push(kind); continue; }
+    if (shared) state.found[kind] = entry.name;
+    got[kind] = entry.name;
+    gained.push(kind);
   }
-  if (parts.length === 2) total += add('combo', 1);
-  return total;
+  // Bonus : titre et artiste dans la même réponse, puis rapidité pour le premier qui a tout.
+  const combo = gained.length === 2;
+  const first = !shared && gained.length > 0 && !state.found.first && KINDS.every((k) => !track[k] || got[k]);
+  if (first) state.found.first = entry.name;
+  const points = (gained.reduce((n, k) => n + state.points[k], 0) + combo + first) * multiplier(state);
+  entry.points = points;
+  pay(state, entry, points);
+  if (points) state.paid?.push({ playerId: entry.playerId, teamId: entry.teamId, points });
+  return { gained, late, combo, first, points };
 }
 
-function takeBack(state, kind) {
-  const lost = state.awards[kind];
-  if (!lost) return;
-  const player = state.players[lost.playerId];
-  const team = state.teams[lost.teamId];
-  if (player) player.score -= lost.points;
-  if (team) team.score -= lost.points;
-  delete state.awards[kind];
-  delete state.answers[lost.unit]?.[kind];
+function pay(state, { playerId, teamId }, points) {
+  if (state.players[playerId]) state.players[playerId].score += points;
+  if (state.teams[teamId]) state.teams[teamId].score += points;
 }
 
-/**
- * Ce qu'une contestation peut encore rapporter au buzzer : ce que personne n'a trouvé, ou ce
- * qu'une autre équipe n'a trouvé qu'après cette tentative (les points changent alors de main).
- */
-function claimable(state, player) {
-  const text = state.claims?.[player.id]?.text;
-  const n = (state.tries || []).findIndex((t) => t.playerId === player.id && t.text === text);
-  if (n < 0) return [];
-  return ['title', 'artist'].filter((k) => {
-    const held = state.awards?.[k];
-    return state.tracks[state.idx][k] && (!held || (held.n > n && held.unit !== unitOf(state, player)));
-  });
+/** Après une correction, refait les comptes du morceau comme si le jeu avait jugé ainsi dès le départ. */
+function recount(state) {
+  for (const p of state.paid) pay(state, p, -p.points);
+  state.paid = [];
+  state.found = {};
+  state.answers = {};
+  for (const entry of state.tries) score(state, entry);
 }
 
 function goTo(state, idx, now) {
@@ -285,10 +297,10 @@ function goTo(state, idx, now) {
   state.answers = {};
   state.claims = {};
   state.tries = [];
-  state.awards = {};
+  state.paid = [];
   // Le résultat du morceau précédent ne doit pas réapparaître, même si une nouvelle partie reprend au même numéro.
   if (state.last?.at) state.last = { id: state.last.id };
-  for (const p of Object.values(state.players)) { delete p.attempts; delete p.reply; }
+  for (const p of Object.values(state.players)) { delete p.reply; }
   const round = currentRound(state);
   if (round) state.race = round.rule === 'race';
   state.broken = [];
@@ -429,9 +441,12 @@ export function playerAction(state, player, msg, now, online = []) {
   }
   switch (msg.t) {
     case 'claim': {
-      if (state.mode !== 'auto' || state.phase !== 'reveal' || msg.idx !== state.idx ||
-          !player.attempts?.includes(msg.text) || state.claims?.[player.id] || (state.endsAt && now >= state.endsAt)) return false;
-      (state.claims ||= {})[player.id] = { text: msg.text, status: 'pending' };
+      // N'importe quelle réponse du morceau, une seule fois, et une demande à la fois par joueur.
+      if (state.mode !== 'auto' || state.phase !== 'reveal' || msg.idx !== state.idx || !state.paid
+          || !Number.isInteger(msg.n) || !state.tries[msg.n] || state.claims[msg.n]
+          || Object.values(state.claims).some((c) => c.status === 'pending' && c.playerId === player.id)
+          || (state.endsAt && now >= state.endsAt)) return false;
+      state.claims[msg.n] = { playerId: player.id, by: player.name, status: 'pending' };
       suspend(state, now);
       return true;
     }
@@ -464,35 +479,9 @@ export function playerAction(state, player, msg, now, online = []) {
       const text = clean(msg.text, 60);
       if (!text) return false;
       const track = state.tracks[state.idx];
-      player.attempts = [...(player.attempts || []), text].slice(-10);
-      const mine = unitOf(state, player);
-      const got = (state.answers[mine] ||= {});
-      const near = [];
-      const gained = [];
-      const late = [];
-      for (const kind of ['title', 'artist']) {
-        if (got[kind] || !track[kind]) continue;
-        const result = matchAnswer(text, track[kind], kind, state.tolerance, track[kind + 'Aliases']);
-        if (result === 'exact') {
-          // « Seul le premier marque » : une réponse déjà trouvée ne rapporte plus rien.
-          if (state.race && state.found[kind]) { late.push(kind); continue; }
-          if (state.race) state.found[kind] = player.name;
-          got[kind] = player.name;
-          give(state, player, state.points[kind] * multiplier(state));
-          gained.push(kind);
-        } else if (result === 'close' && !(state.race && state.found[kind])) near.push(kind);
-      }
-      const complete = (u) => ['title', 'artist'].every((k) => !track[k] || (state.race ? state.found : state.answers[u])?.[k]);
-      // Bonus : titre et artiste dans la même réponse, puis rapidité pour le premier qui a tout.
-      const combo = gained.length === 2;
-      if (combo) give(state, player, multiplier(state));
-      let first = false;
-      if (!state.race && gained.length && complete(mine) && !state.found.first) {
-        state.found.first = player.name;
-        give(state, player, multiplier(state));
-        first = true;
-      }
-      const points = (gained.reduce((n, k) => n + state.points[k], 0) + combo + first) * multiplier(state);
+      const { ok, near } = check(state, text, unitOf(state, player));
+      const { gained, late, combo, first, points } = score(state, record(state, player, text, ok));
+      const complete = (u) => KINDS.every((k) => !track[k] || (state.race ? state.found : state.answers[u])?.[k]);
       player.reply = { id: (player.reply?.id || 0) + 1, text, gained, late, near, points, combo, first, bonus: multiplier(state) };
       const units = new Set(Object.values(state.players).filter((p) => online.includes(p.id) && (!Object.keys(state.teams).length || state.teams[p.teamId])).map((p) => unitOf(state, p)));
       if (gained.length && [...units].every(complete)) reveal(state, now);
@@ -525,14 +514,7 @@ function scheduleClip(state) {
   }
 }
 
-const contested = (state) => Object.values(state.claims || {}).some((c) => c.status === 'pending');
-
-function settle(state, claim, parts, now) {
-  claim.status = parts.length ? 'accepted' : 'rejected';
-  // Une pause demandée par le créateur tient jusqu'à ce qu'il reprenne.
-  if (state.left === null && !contested(state)) state.endsAt = now + REVEAL;
-  return true;
-}
+const contested = (state) => Object.entries(state.claims || {}).some(([n, c]) => c.status === 'pending' && state.tries?.[n]);
 
 /** Applique une commande de l'animateur (ou du créateur en mode sans animateur). */
 export function ownerAction(state, msg, now, online = []) {
@@ -541,27 +523,24 @@ export function ownerAction(state, msg, now, online = []) {
   const auto = state.mode === 'auto';
   switch (msg.t) {
     case 'review': {
-      const claim = state.claims?.[msg.playerId];
-      if (!auto || !player || state.phase !== 'reveal' || msg.idx !== state.idx || claim?.status !== 'pending') return false;
-      if (formatOf(state) === 'buzz') {
-        const parts = claimable(state, player).filter((k) => msg.parts?.includes(k));
-        const n = state.tries.findIndex((t) => t.playerId === player.id && t.text === claim.text);
-        for (const k of parts) {
-          // Celui qui perd une moitié de sa double réponse perd aussi le bonus qui allait avec.
-          if (state.awards.combo && state.awards.combo.playerId === state.awards[k]?.playerId) takeBack(state, 'combo');
-          takeBack(state, k);
-        }
-        award(state, player, unitOf(state, player), parts, n);
-        return settle(state, claim, parts, now);
+      // Le créateur tranche : il fixe ce qui compte dans une réponse, contestée ou non.
+      const entry = Number.isInteger(msg.n) && state.tries?.[msg.n];
+      if (!auto || !entry || !state.paid || state.phase !== 'reveal' || msg.idx !== state.idx || !Array.isArray(msg.parts)) return false;
+      const ok = KINDS.filter((k) => state.tracks[state.idx][k] && msg.parts.includes(k));
+      const changed = ok.join() !== entry.ok.join();
+      const claim = state.claims[msg.n];
+      if (!changed && claim?.status !== 'pending') return false;
+      if (changed) {
+        entry.ok = ok;
+        entry.fixed = true;
+        recount(state);
+        // Le bandeau « Bonne réponse » pourrait contredire la correction.
+        if (state.last?.at) state.last = { id: state.last.id };
       }
-      const got = (state.answers[unitOf(state, player)] ||= {});
-      const parts = ['title', 'artist'].filter((k) => msg.parts?.includes(k) && state.tracks[state.idx][k] && !got[k] && !(state.race && state.found[k]));
-      for (const k of parts) {
-        got[k] = player.name;
-        if (state.race) state.found[k] = player.name;
-        give(state, player, state.points[k] * multiplier(state));
-      }
-      return settle(state, claim, parts, now);
+      if (claim?.status === 'pending') claim.status = changed ? 'accepted' : 'rejected';
+      // Une pause demandée par le créateur tient jusqu'à ce qu'il reprenne.
+      if (state.left === null && !contested(state)) state.endsAt = now + REVEAL;
+      return true;
     }
     case 'start': {
       if (state.phase !== 'lobby' && state.phase !== 'finished') return false;
@@ -747,11 +726,11 @@ function resetScores(state) {
   for (const t of Object.values(state.teams)) t.score = 0;
 }
 
-/** Au buzzer, le créateur voit ce que chaque contestation peut rapporter, et à qui les points seraient repris. */
-const buzzClaims = (state) => Object.fromEntries(Object.entries(state.claims || {}).filter(([id]) => state.players[id]).map(([id, claim]) => [id, {
-  ...claim,
-  parts: Object.fromEntries(claimable(state, state.players[id]).map((k) => [k, state.awards[k] ? state.found[k] : ''])),
-}]));
+/** Après la révélation, tout le monde voit les réponses du morceau, ce qui a compté et les contestations. */
+const showTries = (state) => state.tries.map(({ playerId, name, text, ok, points, fixed }, n) => {
+  const claim = state.claims[n];
+  return { n, playerId, name, text, ok, points, fixed, claim: claim && { playerId: claim.playerId, by: claim.by, status: claim.status } };
+});
 
 /**
  * Ce qu'un appareil a le droit de voir. Le titre n'est envoyé qu'à l'animateur
@@ -785,7 +764,8 @@ export function view(state, { role, owner = false, playerId = null }, online = [
     round: currentRound(state) ? { ...currentRound(state), number: state.plan.indexOf(currentRound(state)) + 1, total: state.plan.length } : null,
     plan: state.phase === 'lobby' ? state.plan : undefined,
     upcoming: upcoming ? { ...upcoming, number: state.plan.indexOf(upcoming) + 1 } : undefined,
-    claims: revealed && owner ? (format === 'buzz' ? buzzClaims(state) : state.claims) : undefined,
+    tries: revealed && state.mode === 'auto' && state.paid ? showTries(state) : undefined,
+    contested: revealed && contested(state),
     race: !!state.race,
     phase: state.phase,
     idx: state.idx,
@@ -811,6 +791,6 @@ export function view(state, { role, owner = false, playerId = null }, online = [
     answered: revealed || state.phase === 'playing' || format === 'buzz' ? Object.fromEntries(Object.entries(state.answers).map(([u, a]) => [u, { title: !!a.title, artist: !!a.artist }])) : {},
     last: state.last,
     owner,
-    me: me ? { attempts: revealed ? me.attempts : undefined, claim: revealed ? state.claims?.[me.id] : undefined, id: me.id, name: me.name, teamId: me.teamId, unit: mine, blocked: state.blocked === mine, reply: me.reply || null, got: state.answers[mine] || {} } : null,
+    me: me ? { id: me.id, name: me.name, teamId: me.teamId, unit: mine, blocked: state.blocked === mine, reply: me.reply || null, got: state.answers[mine] || {} } : null,
   };
 }

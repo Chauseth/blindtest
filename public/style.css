@@ -464,3 +464,16 @@ input.edit.title { font-size: 1.5rem; font-weight: 800; font-stretch: 85%; }
 .tv .result h2 { font-size: 2em; }
 .mic-select { display: grid; gap: .25rem; width: 100%; font-size: .95rem; text-align: left; }
 .mic-ready { display: grid; gap: .5rem; justify-items: center; width: min(100%, 340px); }
+
+/* Réponses du morceau et contestations */
+.review { width: 100%; }
+.review > h2 { text-align: center; }
+.review details[open] .tries { max-height: 45dvh; overflow-y: auto; }
+.tries { display: grid; gap: .5rem; }
+.tries li { display: grid; gap: .45rem; padding: .7rem .8rem; border: 1px solid var(--line); border-radius: 12px; background: var(--card); overflow-wrap: anywhere; }
+.tries li.open { border: 3px solid var(--action); }
+.tries p { display: flex; flex-wrap: wrap; gap: .4rem; align-items: baseline; }
+.tries p strong { margin-left: auto; }
+.part { display: inline-flex; align-items: center; min-height: 36px; padding: .2rem .8rem; border: 2px solid var(--line); border-radius: 2rem; background: none; font-weight: 700; font-size: .95rem; }
+button.part { min-height: 44px; }
+.part.ok { background: #17713f; border-color: #17713f; color: #fff; }

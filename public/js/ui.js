@@ -286,35 +286,41 @@ export function Round({ state }) {
     <b>${r.name} · ${state.idx - r.start + 1}/${r.count}</b></div>`;
 }
 
+const PARTS = { title: 'Titre', artist: 'Artiste' };
+
+/** Toutes les réponses du morceau : chacun peut en contester une, le créateur tranche dans les deux sens. */
 function Review({ state, send }) {
-  const { me, claims, idx } = state;
+  const { me, idx, owner, tries = [] } = state;
+  if (!tries.length) return null;
+  const kinds = Object.keys(PARTS).filter((k) => state.asks[k]);
+  const waiting = tries.filter((t) => t.claim?.status === 'pending');
+  const mine = me && waiting.some((t) => t.claim.playerId === me.id);
+  const row = (t, open) => {
+    const status = { pending: `${t.claim?.by} conteste`, accepted: 'Corrigée', rejected: 'Contestée, jugement maintenu' }[t.claim?.status] || (t.fixed && 'Corrigée');
+    const toggle = (k) => send({ t: 'review', idx, n: t.n, parts: t.ok.includes(k) ? t.ok.filter((x) => x !== k) : [...t.ok, k] });
+    return html`<li key=${t.n} class=${open ? 'open' : ''}>
+      <p><b>${t.name}</b> « ${t.text} » <strong>${t.points ? `+${t.points}` : '0'}</strong></p>
+      <div class="row">${kinds.map((k) => (owner
+        ? html`<button type="button" class=${`part ${t.ok.includes(k) ? 'ok' : ''}`} aria-pressed=${t.ok.includes(k)} aria-label=${`${PARTS[k]} de ${t.name} : ${t.ok.includes(k) ? 'compté, refuser' : 'refusé, compter'}`} onClick=${() => toggle(k)}>${t.ok.includes(k) ? '✓' : '✕'} ${PARTS[k]}</button>`
+        : html`<span class=${`part ${t.ok.includes(k) ? 'ok' : ''}`}>${t.ok.includes(k) ? '✓' : '✕'} ${PARTS[k]}</span>`))}
+        ${open && owner && html`<button type="button" class="btn small" onClick=${() => send({ t: 'review', idx, n: t.n, parts: t.ok })}>Ne rien changer</button>`}
+        ${me && !owner && !t.claim && !mine && html`<button type="button" class="btn small" onClick=${() => send({ t: 'claim', idx, n: t.n })}>Contester</button>`}
+        ${status && html`<small role="status">${status}</small>`}</div></li>`;
+  };
+  const rest = tries.filter((t) => !waiting.includes(t));
   return html`<section class="review">
-    ${me?.attempts?.length > 0 && html`<details><summary>Mes réponses · Contester</summary>
-      ${me.attempts.map((text) => html`<div class="row"><span>${text}</span>${!me.claim && html`<button class="btn small" onClick=${() => send({ t: 'claim', idx, text })}>Contester</button>`}</div>`)}
-    </details>`}
-    ${me?.claim && html`<p role="status">${{ pending: 'En attente du créateur', accepted: 'Correction accordée', rejected: 'Demande refusée' }[me.claim.status]}</p>`}
-    ${Object.entries(claims || {}).map(([playerId, claim]) => {
-      if (claim.status !== 'pending') return null;
-      const player = state.players.find((p) => p.id === playerId);
-      const got = state.answered[player?.teamId ? 't:' + player.teamId : 'p:' + playerId];
-      // Au buzzer, le serveur indique ce qui revient à ce joueur, et à qui les points seraient repris.
-      const choices = claim.parts ? Object.keys(claim.parts) : ['title', 'artist'].filter((k) => state.asks[k] && !got?.[k] && !(state.race && state.found[k]));
-      const from = [...new Set(choices.map((k) => claim.parts?.[k]).filter(Boolean))];
-      const decide = (parts) => send({ t: 'review', idx, playerId, parts });
-      return html`<div class="round-card"><b>${player?.name} conteste « ${claim.text} »</b>
-        <small>${!claim.parts ? 'Attribuer les points manquants, sans bonus.' : !choices.length ? 'Tout avait déjà été trouvé avant cette réponse.'
-          : from.length ? `Cette réponse est arrivée avant. Les points seront repris à ${from.join(' et ')}.` : 'Attribuer les points manquants.'}</small><div class="row">
-        ${choices.map((k) => html`<button class="btn" onClick=${() => decide([k])}>${k === 'title' ? 'Titre' : 'Artiste'}</button>`)}
-        ${choices.length === 2 && html`<button class="btn" onClick=${() => decide(choices)}>Les deux</button>`}
-        <button class="btn" onClick=${() => decide([])}>Refuser</button></div></div>`;
-    })}
+    ${waiting.length > 0 && html`<h2>${owner ? 'À toi de trancher' : 'Le créateur tranche'}</h2><ul class="tries">${waiting.map((t) => row(t, true))}</ul>`}
+    ${waiting.length > 0 && owner && html`<p class="hint">Touche Titre ou Artiste pour changer le jugement. Les points de tout le monde sont recalculés.</p>`}
+    ${rest.length > 0 && html`<details><summary>Réponses du morceau (${tries.length}) · ${owner ? 'Corriger' : 'Contester'}</summary>
+      ${owner && !waiting.length && html`<p class="hint">Touche Titre ou Artiste pour compter ou refuser une réponse. Mets en pause pour prendre ton temps.</p>`}
+      <ul class="tries">${rest.map((t) => row(t))}</ul></details>`}
   </section>`;
 }
 
 export function AutoControls({ state, send }) {
   const { phase, owner } = state;
   const review = phase === 'reveal' && html`<${Review} state=${state} send=${send} />`;
-  if (!owner) return html`${review}${phase === 'reveal' && state.paused && html`<p class="wait" role="status">En pause, le créateur relancera la partie.</p>`}`;
+  if (!owner) return html`${review}${phase === 'reveal' && state.paused && !state.contested && html`<p class="wait" role="status">En pause, le créateur relancera la partie.</p>`}`;
   const act = (t) => () => send({ t });
   const sound = owner && html`<label class="check"><input type="checkbox" checked=${state.sound === 'phones'} onChange=${(e) => send({ t: 'sound', sound: e.target.checked ? 'phones' : 'main' })} /> Jouer la musique sur les téléphones</label>`;
   if (phase === 'lobby') {
@@ -327,7 +333,7 @@ export function AutoControls({ state, send }) {
   if (phase === 'finished') {
     return html`<div class="controls">${owner && html`<button class="btn" onClick=${act('lobby')}>Changer les équipes</button>`}<button class="btn main" onClick=${act('start')}>Rejouer</button></div>`;
   }
-  const pending = Object.values(state.claims || {}).some((c) => c.status === 'pending');
+  const pending = state.contested;
   return html`${review}<div class="controls">
     ${(phase === 'playing' || (phase === 'reveal' && !pending)) && (state.paused
       ? html`<button class="btn main" onClick=${act('play')}>Reprendre</button>`

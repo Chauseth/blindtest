@@ -294,22 +294,70 @@ test('variantes, tolérance et fin personnalisée', () => {
   assert.equal(g.play.at, null);
 });
 
-test('contestation liée aux vraies tentatives, sans double attribution', () => {
-  const { g, a, b, own, act } = setup({ mode: 'auto' });
+test('contester la réponse de n’importe qui, sans double attribution', () => {
+  const { g, a, b, c, t1, own, act } = setup({ mode: 'auto' });
   own({ t: 'start' }, 0);
   act(a, { t: 'answer', idx: 0, text: 'ma réponse' }, 6000);
-  const claim = { t: 'claim', idx: 0, text: 'ma réponse' };
-  assert.equal(act(a, claim, 6100), false);
+  const claim = { t: 'claim', idx: 0, n: 0 };
+  assert.equal(act(c, claim, 6100), false, 'pas avant la révélation');
+  assert.equal(view(g, { role: 'player', playerId: b.id }).tries, undefined);
   own({ t: 'reveal' }, 6500);
-  assert.equal(act(b, claim, 7000), false);
-  assert.ok(act(a, claim, 7000));
+  assert.equal(act(c, { ...claim, n: 4 }, 7000), false);
+  assert.ok(act(c, claim, 7000), 'un adversaire peut contester');
+  assert.equal(act(b, claim, 7001), false, 'une seule fois');
   assert.equal(g.endsAt, null);
-  assert.equal(view(g, { role: 'player', playerId: b.id }).claims, undefined);
-  const review = { t: 'review', idx: 0, playerId: a.id, parts: ['title'] };
+  const seen = view(g, { role: 'player', playerId: b.id });
+  assert.deepEqual([seen.contested, seen.tries[0].text, seen.tries[0].claim.by], [true, 'ma réponse', 'Cléo']);
+  const review = { t: 'review', idx: 0, n: 0, parts: ['title'] };
   assert.ok(own(review, 9000));
   assert.equal(own(review, 9001), false);
-  assert.equal(a.score, 1);
+  assert.deepEqual([a.score, g.teams[t1].score, g.claims[0].status], [1, 1, 'accepted']);
   assert.ok(g.endsAt > 9000);
+});
+
+test('réponses libres : refuser une bonne réponse retire ses points et rend les bonus au suivant', () => {
+  const { g, a, c, own, act } = setup({ mode: 'auto' });
+  own({ t: 'start' }, 0);
+  act(a, { t: 'answer', idx: 0, text: 'Queen Bohemian Rhapsody' }, 6000);
+  act(c, { t: 'answer', idx: 0, text: 'Queen Bohemian Rhapsody' }, 6001);
+  assert.deepEqual([g.phase, a.score, c.score], ['reveal', 4, 3]);
+  // Correction directe, sans que personne ait contesté.
+  assert.ok(own({ t: 'review', idx: 0, n: 0, parts: [] }, 7000));
+  assert.deepEqual([a.score, c.score, g.found.first], [0, 4, 'Cléo']);
+  assert.ok(own({ t: 'review', idx: 0, n: 0, parts: ['title', 'artist'] }, 7100));
+  assert.deepEqual([a.score, c.score], [4, 3], 'aller et retour sans perte');
+  assert.equal(own({ t: 'review', idx: 0, n: 0, parts: ['title', 'artist'] }, 7200), false);
+});
+
+test('seul le premier marque : refuser le premier donne le point au deuxième', () => {
+  const { g, a, c, own, act } = setup({ mode: 'auto', race: true });
+  own({ t: 'start' }, 0);
+  for (const p of [a, c]) act(p, { t: 'answer', idx: 0, text: 'Queen' }, 6000);
+  own({ t: 'reveal' }, 6500);
+  own({ t: 'review', idx: 0, n: 0, parts: [] }, 7000);
+  assert.deepEqual([a.score, c.score, g.found.artist], [0, 1, 'Cléo']);
+});
+
+test('beaucoup de mauvaises réponses : seules les dernières sont gardées, jamais aux dépens d’une bonne', () => {
+  const { g, a, own, act } = setup({ mode: 'auto' });
+  own({ t: 'start' }, 0);
+  act(a, { t: 'answer', idx: 0, text: 'Queen' }, 6000);
+  for (let i = 0; i < 25; i++) act(a, { t: 'answer', idx: 0, text: 'zzz' + i }, 6001 + i);
+  assert.equal(g.tries.length, 11);
+  assert.deepEqual([g.tries[0].text, g.tries.at(-1).text], ['Queen', 'zzz24']);
+});
+
+test('morceau commencé avant cette évolution : on joue normalement, sans correction possible', () => {
+  const { g, a, own, act } = setup({ mode: 'auto' });
+  own({ t: 'start' }, 0);
+  delete g.paid; delete g.tries;
+  assert.ok(act(a, { t: 'answer', idx: 0, text: 'Queen' }, 6000));
+  assert.equal(a.score, 1);
+  g.claims = { [a.id]: { text: 'x', status: 'pending' } };
+  own({ t: 'reveal' }, 6500);
+  assert.equal(act(a, { t: 'claim', idx: 0, n: 0 }, 6600), false);
+  assert.equal(own({ t: 'review', idx: 0, n: 0, parts: [] }, 6600), false);
+  assert.ok(own({ t: 'next' }, 6700), 'une ancienne demande ne bloque pas la suite');
 });
 
 test('pause sur l’écran de la réponse : le morceau suivant attend la reprise', () => {
@@ -338,9 +386,9 @@ test('pause et contestation ne se gênent pas, et un départ général se repren
   act(a, { t: 'answer', idx: 0, text: 'ma réponse' }, 6000);
   own({ t: 'reveal' }, 6500);
   own({ t: 'pause' }, 7000);
-  assert.ok(act(a, { t: 'claim', idx: 0, text: 'ma réponse' }, 7100));
+  assert.ok(act(a, { t: 'claim', idx: 0, n: 0 }, 7100));
   assert.equal(own({ t: 'play' }, 7200), false, 'la contestation d’abord');
-  own({ t: 'review', idx: 0, playerId: a.id, parts: [] }, 8000);
+  own({ t: 'review', idx: 0, n: 0, parts: [] }, 8000);
   assert.equal(g.endsAt, null, 'toujours en pause');
   assert.ok(own({ t: 'play' }, 9000));
   assert.equal(g.play.at, null, 'extrait terminé : la musique ne repart pas');
