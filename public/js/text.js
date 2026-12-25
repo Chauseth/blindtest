@@ -96,6 +96,19 @@ function distance(a, b, max) {
   return prev[b.length];
 }
 
+// Sons du français et de l'anglais écrits de plusieurs façons, dans l'ordre d'application.
+const SOUNDS = [
+  [/s?ch|sh/g, '$'], [/ph/g, 'f'], [/x/g, 'ks'], [/c(?=[eiy])/g, 's'], [/qu(?=[aeiouy])|ck|c|q/g, 'k'], [/z/g, 's'],
+  [/eau|au/g, 'o'], [/ou|oo/g, 'u'], [/[ae][iy]/g, 'e'], [/y/g, 'i'], [/h/g, ''], [/(.)\1+/g, '$1'],
+];
+/** Écriture simplifiée « à l'oreille » : « Winx » et « Winks » donnent la même. Le texte est déjà normalisé et sans espace. */
+const byEar = (text) => SOUNDS.reduce((s, [from, to]) => s.replace(from, to), text);
+/** Même son que la réponse. Les mots très courts se ressemblent trop : il faut au moins 5 lettres une fois simplifié. */
+function soundsLike(guess, target) {
+  const key = byEar(target);
+  return key.length >= 5 && distance(byEar(guess), key, 1) <= (key.length >= 9 ? 1 : 0);
+}
+
 const SMALL = new Set(['the', 'a', 'an', 'le', 'la', 'les', 'l', 'un', 'une', 'and', 'et']);
 
 function targets(value, kind) {
@@ -134,8 +147,10 @@ export function matchAnswer(guess, expected, kind = 'title', tolerance = 'normal
     const near = joined.length <= 3 ? 0 : Math.floor(joined.length * 0.4);
     for (let size = Math.max(1, n - 1); size <= n + 1; size++) {
       for (let i = 0; i + size <= words.length; i++) {
-        const d = distance(words.slice(i, i + size).join(''), joined, near);
-        if (d <= allowed) return 'exact';
+        const said = words.slice(i, i + size).join('');
+        const d = distance(said, joined, near);
+        // La dictée écrit ce qu'elle entend : une autre orthographe du même son compte, sauf en tolérance stricte.
+        if (d <= allowed || (tolerance !== 'strict' && soundsLike(said, joined))) return 'exact';
         if (d <= near) best = 'close';
       }
     }

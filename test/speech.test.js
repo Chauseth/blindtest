@@ -1,7 +1,7 @@
 // Dictée : un faux moteur de reconnaissance remplace celui du navigateur.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Dictation, Mic, installModel, micStatus, modelState, speechError, speechSupported } from '../public/js/speech.js';
+import { Dictation, Mic, installModel, micStatus, modelState, runsLocally, speechError, speechSupported } from '../public/js/speech.js';
 
 function fake({ onStart } = {}) {
   const made = [];
@@ -93,12 +93,15 @@ test('état du micro dans le salon', async () => {
 function desktop({ refuse, userAgent = 'Firefox/160.0' } = {}) {
   const asked = [];
   const started = [];
+  const recs = [];
+  const texts = [];
+  const states = [];
   const saved = { value: null };
   class SpeechRecognition {
     static async available() { return 'available'; }
-    start(track) { started.push([track, track?.enabled]); }
-    stop() {}
-    abort() {}
+    start(track) { started.push([track, track?.enabled]); recs.push(this); }
+    stop() { this.stopped = true; }
+    abort() { this.aborted = true; }
   }
   const scope = { SpeechRecognition, navigator: { userAgent, mediaDevices: {
     getUserMedia: async ({ audio }) => {
@@ -112,8 +115,8 @@ function desktop({ refuse, userAgent = 'Firefox/160.0' } = {}) {
   } } };
   const mic = new Mic(scope, { get: () => saved.value, set: (id) => { saved.value = id; } });
   const errors = [];
-  const dictate = () => new Dictation({ onError: (e) => errors.push(e) }, scope, 1000, mic);
-  return { scope, mic, asked, started, saved, errors, dictate };
+  const dictate = () => new Dictation({ onError: (e) => errors.push(e), onText: (t) => texts.push(t), onState: (s) => states.push(s) }, scope, 1000, mic);
+  return { scope, mic, asked, started, recs, texts, states, saved, errors, dictate };
 }
 const settle = () => new Promise((ok) => setTimeout(ok, 5));
 
@@ -184,6 +187,49 @@ test('téléphone : le navigateur garde la main sur son micro', async () => {
   dictation.cancel();
 });
 
+test('module chargé à l’avance, micro coupé : l’écoute commence à l’appui', async () => {
+  const { mic, started, recs, states, texts, errors, dictate } = desktop();
+  const dictation = dictate();
+  dictation.prepare();
+  assert.equal(started.length, 0, 'pas de demande de micro sans action du joueur');
+  await mic.open();
+  dictation.prepare();
+  assert.deepEqual([started[0][1], states], [false, []]);
+  recs[0].onstart();
+  dictation.start();
+  assert.deepEqual([started.length, mic.track.enabled, states.at(-1)], [1, true, 'listening']);
+  dictation.finish();
+  assert.deepEqual([recs[0].stopped, states.at(-1)], [true, 'transcribing']);
+  recs[0].onresult({ results: [Object.assign([{ transcript: 'Vaiana', confidence: 0.9 }], { isFinal: true })] });
+  recs[0].onend();
+  assert.deepEqual([texts, errors, states.at(-1), mic.track.enabled], [['Vaiana'], [], 'idle', false]);
+  // Un chargement raté ou une autre langue ne gênent pas la dictée suivante.
+  dictation.prepare();
+  recs[1].onerror({ error: 'service-not-allowed' }); recs[1].onend();
+  assert.deepEqual(errors, []);
+  dictation.prepare();
+  dictation.start('en-US');
+  assert.deepEqual([recs[2].aborted, recs[3].lang, mic.track.enabled], [true, 'en-US', true]);
+  dictation.cancel();
+});
+
+test('parler ou arrêter avant que le module soit prêt ne perd pas la réponse', async () => {
+  const { mic, recs, states, errors, dictate } = desktop();
+  await mic.open();
+  const dictation = dictate();
+  dictation.start();
+  dictation.finish();
+  assert.deepEqual([recs[0].stopped, states.at(-1)], [undefined, 'starting']);
+  recs[0].onstart();
+  assert.equal(states.at(-1), 'listening');
+  recs[0].onsoundstart();
+  dictation.finish();
+  assert.ok(recs[0].stopped);
+  recs[0].onend();
+  assert.deepEqual(errors, ['nomatch'], 'voix entendue mais aucun mot reconnu');
+  assert.notEqual(speechError('nomatch'), speechError('no-speech'));
+});
+
 test('module de dictée à télécharger avant la partie', async () => {
   const scope = (remote, local) => ({ SpeechRecognition: class { static async available({ processLocally }) { return processLocally ? local : remote; } static async install() { throw Error('refusé'); } } });
   assert.equal(await modelState('fr-FR', scope('unavailable', 'downloadable')), 'download');
@@ -191,5 +237,9 @@ test('module de dictée à télécharger avant la partie', async () => {
   assert.equal(await modelState('fr-FR', scope('available', 'downloadable')), 'ok', 'Chrome dicte sans module');
   assert.equal(await modelState('fr-FR', scope('unavailable', 'unavailable')), 'unavailable');
   assert.equal(await modelState('fr-FR', { webkitSpeechRecognition: class {} }), 'ok');
+  assert.equal(await runsLocally('fr-FR', scope('unavailable', 'available')), true);
+  assert.equal(await runsLocally('fr-FR', scope('unavailable', 'downloadable')), false);
+  assert.equal(await runsLocally('fr-FR', scope('available', 'available')), false);
+  assert.equal(await runsLocally('fr-FR', { webkitSpeechRecognition: class {} }), false);
   assert.equal(await installModel('fr-FR', scope()), false);
 });

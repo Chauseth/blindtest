@@ -150,6 +150,19 @@ test('retour avec le même téléphone, pseudos uniques', () => {
   assert.ok(join(g, { name: 'ana', token: 'x' }).error);
 });
 
+test('réponses dictées : même son, autre orthographe', () => {
+  const same = (guess, answer, kind, aliases) => assert.equal(matchAnswer(guess, answer, kind, 'normal', aliases), 'exact', `${guess} / ${answer}`);
+  same('Winks', 'Winx Club', 'title', 'Winx');
+  same('winks club', 'Winx Club');
+  same('scoubidou', 'Scooby-Doo');
+  same('je crois que c’est Vayana', 'Vaiana / Le bleu lumière');
+  same('va yana', 'Vaiana');
+  assert.notEqual(matchAnswer('Winks', 'Winx', 'title', 'strict'), 'exact');
+  for (const [guess, answer] of [['Marcia Baïla', 'Bella'], ['Cotton Eye Joe', 'Hey Joe'], ['What Is Love', 'This Love'], ['pas', 'Bad']]) {
+    assert.notEqual(matchAnswer(guess, answer), 'exact', `${guess} / ${answer}`);
+  }
+});
+
 test('correction des réponses', () => {
   const ok = (guess, answer, kind) => assert.equal(matchAnswer(guess, answer, kind), 'exact', `${guess} / ${answer}`);
   const no = (guess, answer, kind) => assert.notEqual(matchAnswer(guess, answer, kind), 'exact', `${guess} / ${answer}`);

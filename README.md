@@ -28,7 +28,7 @@ Le joueur qui a buzzé a 15 secondes pour répondre (réglable de 5 à 30), avec
 
 Après une erreur ou un temps écoulé, le joueur ou son équipe est bloqué 5 secondes, ou jusqu’à ce qu’une autre équipe se trompe. Personne n’est bloqué s’il n’y a pas d’autre équipe connectée. Un joueur déconnecté pendant son tour a 5 secondes pour revenir.
 
-La dictée est facultative et utilise la reconnaissance vocale du navigateur, qui peut envoyer la voix à son fournisseur. Blindtest n’enregistre aucun son et ne reçoit que le texte validé. Sur ordinateur (Chrome, Edge et Firefox récents), le micro est autorisé une seule fois, puis gardé en sourdine entre deux réponses. Le joueur choisit l’appareil dans le salon ou entre deux buzz. Firefox télécharge d’abord un module de dictée. Sans reconnaissance vocale (Firefox sur Android par exemple), la réponse s’écrit au clavier.
+La dictée est facultative et utilise la reconnaissance vocale du navigateur, qui peut envoyer la voix à son fournisseur. Blindtest n’enregistre aucun son et ne reçoit que le texte validé. Sur ordinateur (Chrome, Edge et Firefox récents), le micro est autorisé une seule fois, puis gardé en sourdine entre deux réponses. Le joueur choisit l’appareil dans le salon ou entre deux buzz. Firefox télécharge d’abord un module de dictée, chargé dès le buzz avec le micro coupé. Une réponse qui sonne comme la bonne (« Winks » pour « Winx ») est acceptée, sauf en tolérance stricte. Sans reconnaissance vocale (Firefox sur Android par exemple), la réponse s’écrit au clavier.
 
 ## Signaler un extrait
 

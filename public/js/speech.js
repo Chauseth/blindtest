@@ -15,6 +15,7 @@ const ERRORS = {
   'service-not-allowed': 'La reconnaissance vocale est désactivée ou indisponible dans ce navigateur. Écris ta réponse.',
   'audio-capture': 'Aucun micro trouvé. Écris ta réponse.',
   'no-speech': 'Rien entendu. Parle près du micro, ou écris ta réponse.',
+  nomatch: 'Je t’ai entendu, mais sans reconnaître de mot. Redis-le dans une petite phrase, comme « je crois que c’est… », ou écris-le.',
   network: 'La reconnaissance vocale ne répond pas. Écris ta réponse.',
   'language-not-supported': 'Cette langue n’est pas disponible ici. Change de langue ou écris ta réponse.',
   failed: 'La dictée n’a pas marché. Réessaie, ou écris ta réponse.',
@@ -98,6 +99,15 @@ export async function modelState(lang, scope = globalThis) {
     return local === 'available' ? 'ok' : local === 'unavailable' ? 'unavailable' : 'download';
   } catch { return 'ok'; }
 }
+/** Vrai si la dictée tourne sur l'ordinateur (Firefox) : son module, assez lourd, est rechargé à chaque dictée. */
+export async function runsLocally(lang, scope = globalThis) {
+  const Recognition = api(scope);
+  if (typeof Recognition?.available !== 'function') return false;
+  try {
+    return await Recognition.available({ langs: [lang], processLocally: false }) === 'unavailable'
+      && await Recognition.available({ langs: [lang], processLocally: true }) === 'available';
+  } catch { return false; }
+}
 /** À appeler pendant un clic : le navigateur demande son accord au joueur. */
 export const installModel = (lang, scope = globalThis) => api(scope).install({ langs: [lang], processLocally: true }).catch(() => false);
 
@@ -121,12 +131,18 @@ export async function micStatus(scope = globalThis) {
  * onText reçoit le texte au fil de l'eau ; rien n'est envoyé tant que le joueur n'a pas validé.
  */
 export class Dictation {
-  constructor({ onState, onText, onError, onHeard }, scope = globalThis, patience = 8000, mic = null) {
+  constructor({ onState, onText, onError, onHeard }, scope = globalThis, patience = 15000, mic = null) {
     Object.assign(this, { onState, onText, onError, onHeard, scope, patience, mic });
     this.current = null;
   }
 
+  /** Charge le module à l'avance, micro coupé : rien n'est capté avant l'appui du joueur. En cas d'échec, start() repart de zéro. */
+  prepare(lang = 'fr-FR') {
+    if (!this.current && this.mic?.shared && this.mic.live) this.listen(lang, this.mic.track, true);
+  }
+
   start(lang = 'fr-FR') {
+    if (this.current?.wake?.(lang)) return true;
     this.cancel();
     if (!this.mic?.shared) return this.listen(lang);
     if (this.mic.live) return this.listen(lang, this.mic.track);
@@ -145,23 +161,32 @@ export class Dictation {
     return true;
   }
 
-  listen(lang, track) {
+  listen(lang, track, quiet = false) {
     const Recognition = api(this.scope);
-    if (!Recognition) { this.onError?.('failed'); return false; }
     let rec;
-    try { rec = new Recognition(); } catch { this.onError?.('failed'); return false; }
+    try { rec = new Recognition(); } catch { if (!quiet) this.onError?.('failed'); return false; }
     // Les évènements d'une dictée abandonnée arrivent parfois plus tard : on les ignore.
     const on = (name, run) => { rec[name] = (e) => { if (this.current === rec) run(e); }; };
     let heard = false;
+    let sound = false;
     let failed = false;
-    const fail = (code) => { failed = true; this.onError?.(code); };
+    let ready = false;
+    const fail = (code) => { failed = true; if (!quiet) this.onError?.(code); };
+    const listening = () => { clearTimeout(this.timer); this.onHeard?.(); this.onState?.('listening'); };
+    // Des navigateurs annoncent la dictée mais ne répondent jamais.
+    const waiting = () => {
+      this.onState?.('starting');
+      this.timer = setTimeout(() => { this.cancel(); this.onError?.('network'); }, this.patience);
+    };
     rec.lang = lang;
     rec.interimResults = true;
     rec.continuous = false;
     rec.maxAlternatives = 1;
-    on('onstart', () => { clearTimeout(this.timer); this.onHeard?.(); this.onState?.('listening'); });
-    on('onspeechend', () => this.onState?.('transcribing'));
+    on('onstart', () => { ready = true; if (!quiet) listening(); });
+    on('onsoundstart', () => { sound = true; });
+    on('onspeechend', () => { if (!quiet) this.onState?.('transcribing'); });
     on('onresult', ({ results }) => {
+      if (quiet) return;
       clearTimeout(this.timer);
       const parts = Array.from(results);
       const text = parts.map((r) => r[0].transcript).join(' ').replace(/\s+/g, ' ').trim().slice(0, 120);
@@ -174,33 +199,42 @@ export class Dictation {
     });
     on('onerror', ({ error }) => {
       if (error === 'aborted') return;
-      fail(error);
+      fail(error === 'no-speech' && sound ? 'nomatch' : error);
     });
     on('onend', () => {
       this.forget();
-      if (!heard && !failed) fail('no-speech');
+      if (!heard && !failed) fail(sound ? 'nomatch' : 'no-speech');
     });
+    // Un arrêt demandé avant que le module soit prêt ferait perdre ce qui vient d'être dit.
+    rec.early = () => !!track && !ready;
+    rec.wake = (wanted) => {
+      if (!quiet || wanted !== lang || track !== this.mic.track) return false;
+      quiet = false;
+      track.enabled = true;
+      if (ready) listening(); else waiting();
+      return true;
+    };
     this.current = rec;
-    this.onState?.('starting');
-    // Des navigateurs annoncent la dictée mais ne répondent jamais.
-    this.timer = setTimeout(() => { this.cancel(); this.onError?.('network'); }, this.patience);
+    if (!quiet) waiting();
     try {
-      if (track) { track.enabled = true; rec.start(track); } else rec.start();
+      if (track) { track.enabled = !quiet; rec.start(track); } else rec.start();
     } catch (e) {
       this.cancel();
-      this.onError?.(e.name === 'NotAllowedError' ? 'service-not-allowed' : 'failed');
+      if (!quiet) this.onError?.(e.name === 'NotAllowedError' ? 'service-not-allowed' : 'failed');
       return false;
     }
     return true;
   }
 
-  /** Fin de phrase : le micro se coupe, la transcription en cours arrive encore. */
+  /** Fin de phrase : le micro se coupe, la transcription en cours arrive encore. Firefox garde le dernier mot jusque-là. */
   finish() {
     const rec = this.current;
     if (!rec) return;
     if (!rec.stop) { this.cancel(); return; }
+    if (rec.early()) return;
     clearTimeout(this.timer);
-    this.timer = setTimeout(() => this.cancel(), 2500);
+    this.onState?.('transcribing');
+    this.timer = setTimeout(() => this.cancel(), 10000);
     try { rec.stop(); } catch { this.cancel(); }
   }
 

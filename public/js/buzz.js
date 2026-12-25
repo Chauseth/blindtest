@@ -1,6 +1,6 @@
 // Écrans du buzzer automatique : buzzer, réponse à la voix ou au clavier, résultats.
 import { html, useEffect, useNow, useRef, useState } from './ui.js';
-import { Dictation, MIC, Mic, installModel, micStatus, modelState, speechError, speechSupported } from './speech.js';
+import { Dictation, MIC, Mic, installModel, micStatus, modelState, runsLocally, speechError, speechSupported } from './speech.js';
 import { SEGMENTS, clipAt, litSegments, urgency } from './clip.js';
 import { answerWith, micChoice, voiceLang } from './store.js';
 
@@ -167,7 +167,7 @@ function useDictation(onText, onHeard, patience) {
     document.addEventListener('visibilitychange', hide);
     return () => { document.removeEventListener('visibilitychange', hide); rec.current.cancel(); };
   }, []);
-  return { mic, error, start: (lang) => { setError(''); rec.current.start(lang); }, finish: () => rec.current.finish(), cancel: () => rec.current.cancel() };
+  return { mic, error, prepare: (lang) => rec.current.prepare(lang), start: (lang) => { setError(''); rec.current.start(lang); }, finish: () => rec.current.finish(), cancel: () => rec.current.cancel() };
 }
 
 function useMic() {
@@ -214,6 +214,13 @@ function MyTurn({ state, send, now }) {
   const wanted = missing(state);
   useEffect(() => { if (over) dictation.cancel(); }, [over]);
   useEffect(() => { if (!voice) input.current?.focus(); }, [voice]);
+  // Le module de Firefox met du temps à se charger : on commence dès le buzz, micro coupé, puis avant chaque nouvel essai.
+  useEffect(() => {
+    if (!voice || mic !== 'idle' || over || text) return undefined;
+    let on = true;
+    runsLocally(lang).then((local) => on && local && dictation.prepare(lang));
+    return () => { on = false; };
+  }, [voice, lang, mic, over]);
   // Sans nouvelle du serveur, on rend la main : l'envoi a pu se perdre avec la connexion.
   useEffect(() => {
     if (!sent) return undefined;
@@ -230,7 +237,7 @@ function MyTurn({ state, send, now }) {
   };
   const choose = (value) => { dictation.cancel(); answerWith(value); if (value !== 'voice') closeMic(); setVoice(value === 'voice'); };
   const talking = mic !== 'idle';
-  const status = { starting: 'Autorise le micro si on te le demande…', listening: 'Je t’écoute, parle !', transcribing: 'Transcription en cours…' }[mic]
+  const status = { starting: device.live ? 'Un instant, attends pour parler…' : 'Autorise le micro si on te le demande…', listening: 'Je t’écoute, parle !', transcribing: 'Transcription en cours…' }[mic]
     || (text ? 'Vérifie, corrige si besoin, puis valide' : `Touche le micro et dis ${list(wanted)}`);
   return html`<section class=${`my-turn ${talking ? 'live' : ''}`} style=${`--c:${team?.color || 'var(--sun)'}`} aria-label="À toi de répondre">
     <header><${Ring} state=${state} now=${now}>${(s) => html`<b role="timer">${s}</b>`}<//>
@@ -297,7 +304,7 @@ export function VoiceSetup() {
       <${LangSwitch} lang=${lang} setLang=${(l) => { cancel(); setLang(l); }} />
       ${model === 'download' && html`<p class="hint">Ton navigateur doit d’abord télécharger son module de dictée. Fais-le maintenant plutôt que pendant la partie.</p>`}
       ${model === 'unavailable' && html`<p class="near">Ton navigateur ne sait pas dicter dans cette langue, ou sa dictée est désactivée.</p>`}
-      <button type="button" class="btn" disabled=${busy} onClick=${test}>${busy ? 'Installation du module…' : mic === 'idle' ? (model === 'download' ? 'Installer et tester mon micro' : 'Tester mon micro') : mic === 'starting' ? 'Autorise le micro…' : 'Je t’écoute, dis un titre'}</button>
+      <button type="button" class="btn" disabled=${busy} onClick=${test}>${busy ? 'Installation du module…' : mic === 'idle' ? (model === 'download' ? 'Installer et tester mon micro' : 'Tester mon micro') : mic === 'starting' ? (device.live ? 'Un instant, attends pour parler…' : 'Autorise le micro…') : mic === 'transcribing' ? 'Transcription en cours…' : 'Je t’écoute, dis un titre'}</button>
       <${MicSelect} onError=${setNote} />
       ${note && html`<p class="near" role="alert">${note}</p>`}
       ${heard && html`<p>J’ai compris : <b>« ${heard} »</b></p>`}
