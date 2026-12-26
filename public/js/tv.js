@@ -1,4 +1,4 @@
-import { Intro, Leave, Upcoming, Report, Round, SoundCheck, go, Answer, AutoControls, Disc, Gone, Invite, Offline, Podium, Scores, Timer, html, ranking, useEffect, useGameSounds, useRoom, useYouTube } from './ui.js';
+import { Ballot, Intro, Leave, Upcoming, Report, Round, SoundCheck, go, Answer, AutoControls, Disc, Gone, Invite, Offline, Podium, Scores, Timer, html, ranking, useEffect, useGameSounds, useRoom, useYouTube } from './ui.js';
 import { Answering, Result, Targets, useResult } from './buzz.js';
 import { remember } from './home.js';
 import { ownerToken } from './store.js';
@@ -24,6 +24,7 @@ export function Tv({ code }) {
   const playing = phase === 'playing' && !state.paused;
   return html`<div class="tv">
     <${Offline} online=${online} />
+    <${Ballot} state=${state} />
     <header><${Leave} state=${state} /><b>Blindtest</b>${phase !== 'lobby' && html`<span>Code <b>${code}</b></span>`}${state.idx >= 0 && phase !== 'finished' && html`<span>Morceau ${state.idx + 1} sur ${state.total}</span>`}<${Report} state=${state} send=${send} online=${online} error=${error} /></header>
     <main class=${`phase-${phase} ${control ? 'with-remote' : ''}`}>
       ${phase === 'finished' ? html`<section class="final"><${Podium} state=${state} />${control && html`<${AutoControls} state=${state} send=${send} />`}<${Leave} state=${state} end /></section>` : html`

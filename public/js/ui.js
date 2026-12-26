@@ -341,6 +341,24 @@ function Review({ state, send }) {
   </section>`;
 }
 
+/** Bandeau en haut de l'écran dès que quelqu'un veut passer. Il flotte : rien ne bouge sous le doigt de celui qui allait buzzer. */
+export function Ballot({ state, send }) {
+  const { idx, me, skip, paused } = state;
+  const passage = state.reporting?.passage || idx;
+  const [refused, setRefused] = useState(null);
+  const names = (!paused && skip?.names) || [];
+  const player = !!send;
+  const show = names.length > 0 && (!player || (!skip.mine && refused !== passage && (!state.teams.length || !!me?.teamId)));
+  useEffect(() => { if (show && player) navigator.vibrate?.(60); }, [show, names.length]);
+  if (!show) return null;
+  const who = names.length > 2 ? `${names.slice(0, 2).join(', ')} et ${plural(names.length - 2, 'autre')}` : names.join(' et ');
+  return html`<aside class="ballot" role="status" key=${passage}>
+    <p><b>${who} ${names.length > 1 ? 'veulent' : 'veut'} passer ce morceau</b><small>${skip.votes} vote${skip.votes > 1 ? 's' : ''} sur ${skip.needed}</small></p>
+    ${player && html`<div><button type="button" class="btn" onClick=${() => send({ t: 'skip', idx, on: true })}>Passer aussi</button>
+      <button type="button" class="btn quiet" onClick=${() => setRefused(passage)}>Non</button></div>`}
+  </aside>`;
+}
+
 /** Vote pour passer le morceau. La fenêtre de confirmation ne bloque ni la musique ni le chronomètre. */
 function Skip({ state, send }) {
   const dialog = useRef(null);
@@ -348,8 +366,7 @@ function Skip({ state, send }) {
   const { votes, needed, mine } = skip;
   const vote = (on) => () => { dialog.current?.close(); send({ t: 'skip', idx, on }); };
   const count = `${votes} vote${votes > 1 ? 's' : ''} sur ${needed} pour passer`;
-  if (!me) return votes > 0 && html`<p class="wait" role="status">${count}</p>`;
-  if (state.teams.length > 0 && !me.teamId) return null;
+  if (!me || state.teams.length > 0 && !me.teamId) return null;
   return html`<div class="skip">
     ${mine ? html`<button type="button" class="btn" onClick=${vote(false)}>Annuler mon vote</button>`
       : html`<button type="button" class="btn" aria-haspopup="dialog" onClick=${() => dialog.current.showModal()}>Passer</button>`}

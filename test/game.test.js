@@ -158,7 +158,7 @@ test('passer un morceau : il faut plus de la moitié des joueurs connectés', ()
     assert.ok(act(a, vote, 5000));
     assert.equal(act(a, vote, 5001), false, 'une seule voix par joueur');
     assert.deepEqual([g.phase, g.play.at], ['playing', COUNTDOWN], 'la musique continue');
-    assert.deepEqual([seen(a), seen(b)], [{ votes: 1, needed: 2, mine: true }, { votes: 1, needed: 2, mine: false }]);
+    assert.deepEqual([seen(a), seen(b)], [{ votes: 1, names: ['Ana'], needed: 2, mine: true }, { votes: 1, names: ['Ana'], needed: 2, mine: false }]);
     assert.ok(act(a, { ...vote, on: false }, 5100), 'vote retiré');
     assert.ok(act(b, vote, 5200));
     assert.equal(g.phase, 'playing');
@@ -170,7 +170,7 @@ test('passer un morceau : il faut plus de la moitié des joueurs connectés', ()
     assert.deepEqual([g.phase, g.last.kind, g.endsAt], ['reveal', 'skip', 6000 + REVEAL]);
     assert.equal(act(a, vote, 6100), false);
     tick(g, g.endsAt);
-    assert.deepEqual([g.idx, seen(b)], [1, { votes: 0, needed: 2, mine: false }], 'les votes repartent de zéro');
+    assert.deepEqual([g.idx, seen(b)], [1, { votes: 0, names: [], needed: 2, mine: false }], 'les votes repartent de zéro');
   }
 });
 

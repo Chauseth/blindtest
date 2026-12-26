@@ -403,6 +403,8 @@ async function voting() {
   await enter(rival, code, 'Lou');
   const third = await device('votant-pc', { viewport: { width: 1360, height: 768 } });
   await enter(third, code, 'Zoé');
+  const tv = await device('votant-tele', { viewport: { width: 1600, height: 900 } });
+  await tv.goto(`${BASE}/ecran/${code}`);
   await owner.button('Lancer la partie à 3').click();
   await owner.waitForFunction(() => window.yt?.state === 1);
   assert.equal(await owner.button('Voir la réponse').count(), 0);
@@ -416,14 +418,22 @@ async function voting() {
   await rival.button('Passer').tap();
   await rival.button('Voter pour passer').tap();
   for (const page of [owner, rival, third]) await waitText(page, '1 vote sur 2 pour passer');
+  for (const page of [owner, third, tv]) await page.locator('.ballot').filter({ hasText: 'Lou veut passer ce morceau' }).waitFor();
+  assert.equal(await rival.locator('.ballot').count(), 0, 'pas de bandeau pour celui qui a voté');
+  assert.equal(await tv.locator('.ballot button').count(), 0);
+  await owner.waitForTimeout(400);
+  await tv.shot('passer-tele');
   await Promise.all([owner.shot('passer-createur'), rival.shot('passer-vote'), third.shot('passer-ordinateur')]);
   await rival.button('Annuler mon vote').tap();
   await owner.getByText('sur 2 pour passer').waitFor({ state: 'detached' });
+  await owner.locator('.ballot').waitFor({ state: 'detached' });
   await rival.button('Passer').tap();
   await rival.button('Voter pour passer').tap();
   assert.equal((await yt(owner)).state, 1, 'la musique continue');
-  await third.button('Passer').click();
-  await third.button('Voter pour passer').click();
+  // Un refus ferme le bandeau, sans empêcher les autres de passer.
+  await owner.locator('.ballot').getByRole('button', { name: 'Non' }).tap();
+  await owner.locator('.ballot').waitFor({ state: 'detached' });
+  await third.button('Passer aussi').click();
   for (const page of [owner, rival, third]) await waitText(page, 'Morceau passé par vote.');
   await owner.shot('passer-reponse');
 }

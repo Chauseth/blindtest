@@ -1,4 +1,4 @@
-import { Intro, Leave, Upcoming, Report, Round, SoundCheck, Answer, AutoControls, Disc, Gone, Link, Offline, Podium, Scores, Timer, html, joinUrl, Copy, ranking, useEffect, useLast, useNow, useRef, useRoom, useState, useYouTube } from './ui.js';
+import { Ballot, Intro, Leave, Upcoming, Report, Round, SoundCheck, Answer, AutoControls, Disc, Gone, Link, Offline, Podium, Scores, Timer, html, joinUrl, Copy, ranking, useEffect, useLast, useNow, useRef, useRoom, useState, useYouTube } from './ui.js';
 import { closeMic, BuzzButton, BuzzGame, Targets, MicReady, Result, VoiceSetup, usePress, useResult } from './buzz.js';
 import { remember } from './home.js';
 import { nickname, ownerToken, playerToken } from './store.js';
@@ -34,6 +34,7 @@ export function PlayerPage({ code }) {
   const standing = state.phase === 'reveal' && html`<div class="standing"><${Scores} rows=${ranking(state)} state=${state} me=${me.unit} /></div>`;
   return html`<div class="player" style=${`--c:${team?.color || '#ffe9b0'}`}>
     <${Offline} online=${online} />
+    ${online && html`<${Ballot} state=${state} send=${send} />`}
     <header><${Leave} state=${state} /><div><b>${me.name}</b><small>${team?.name || (state.teams.length ? 'Sans équipe' : 'En solo')}</small></div><strong>${mine?.score ?? 0}<small> pt${Math.abs(mine?.score) > 1 ? 's' : ''}</small></strong></header>
     <main class=${`${duo ? 'duo' : ''} ${phones ? 'with-disc' : ''}`}>
       <div class="slot">

@@ -432,8 +432,10 @@ const canPlay = (state, player) => !Object.keys(state.teams).length || !!state.t
 /** Vote pour passer le morceau : seuls comptent les joueurs connectés, et il en faut plus de la moitié. */
 function skipVote(state, online) {
   const voters = Object.values(state.players).filter((p) => online.includes(p.id) && canPlay(state, p));
+  const names = voters.filter((p) => state.skips?.includes(p.id)).map((p) => p.name);
   return {
-    votes: voters.filter((p) => state.skips?.includes(p.id)).length,
+    votes: names.length,
+    names,
     needed: Math.floor(voters.length / 2) + 1,
   };
 }
