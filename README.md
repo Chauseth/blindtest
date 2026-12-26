@@ -71,6 +71,6 @@ npm run test:e2e   # parties complètes dans des navigateurs (Playwright requis,
 | `src/listes-de-base.json` | Sélections intégrées, côté serveur. Le champ `themes` range un morceau dans des sélections supplémentaires de `src/catalog.js` |
 | `public/js/buzz.js`, `public/js/speech.js` | Buzzer et son anneau, écrans du buzzer automatique, dictée du navigateur |
 | `public/js/clip.js` | Chronomètre de l’extrait affiché autour du buzzer |
-| `public/js/youtube.js` | Lecteur YouTube calé sur l'horloge du serveur |
+| `public/js/youtube.js` | Lecteur YouTube calé sur l'horloge du serveur : chargement en silence avant le départ, puis recalage dès 0,3 s d'écart quand chacun écoute sur son appareil (testé dans `test/sync.test.js`) |
 
 Limite connue : quand le son sort des téléphones, l'identifiant de la vidéo y est forcément envoyé. Un joueur qui fouille dans les outils du navigateur peut donc le retrouver.
