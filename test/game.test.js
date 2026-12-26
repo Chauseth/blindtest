@@ -253,7 +253,8 @@ test('listes toutes prêtes : chaque morceau est valide, unique, et sa réponse 
   const seen = new Set();
   for (const list of lists) {
     assert.match(list.id, /^[a-z0-9-]{1,30}$/);
-    assert.equal(cleanTracks(list.tracks).length, list.tracks.length);
+    // Une partie se limite à 300 morceaux, pas une catégorie du catalogue : on nettoie donc un par un.
+    assert.equal(list.tracks.flatMap((t) => cleanTracks([t])).length, list.tracks.length);
     for (const t of list.tracks) {
       const { revision, themes, ...track } = t;
       if (themes) for (const id of themes) assert.ok(themeIds.has(id), `thème inconnu : ${id}`);
@@ -269,10 +270,10 @@ test('listes toutes prêtes : chaque morceau est valide, unique, et sa réponse 
 
 test('catalogue : chaque thème est bien fourni et sans doublon', async () => {
   const { catalog } = await import('../src/catalog.js');
-  assert.equal(catalog.length, 18);
+  assert.equal(catalog.length, 19);
   for (const list of catalog) {
     assert.ok(list.tracks.length >= 40, `${list.name} : ${list.tracks.length}`);
-    assert.ok(list.tracks.length <= 300, list.name);
+    assert.ok(list.tracks.length <= 700, list.name);
     assert.equal(new Set(list.tracks.map((t) => t.videoId)).size, list.tracks.length, list.name);
   }
 });
