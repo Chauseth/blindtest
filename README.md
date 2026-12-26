@@ -68,7 +68,7 @@ npm run test:e2e   # parties complètes dans des navigateurs (Playwright requis,
 | `src/game.js` | Règles du jeu, sans réseau ni stockage |
 | `src/worker.js` | API, parties en temps réel et listes (Durable Objects) |
 | `public/js/` | Écrans joueur, animateur, télé et listes (Preact, sans étape de build) |
-| `src/listes-de-base.json` | Sélections intégrées, côté serveur. Le champ `themes` range un morceau dans des sélections supplémentaires de `src/catalog.js` |
+| `src/listes-de-base.json` | Sélections intégrées, côté serveur. Le champ `themes` range aussi un morceau dans d’autres catégories du catalogue |
 | `public/js/buzz.js`, `public/js/speech.js` | Buzzer et son anneau, écrans du buzzer automatique, dictée du navigateur |
 | `public/js/clip.js` | Chronomètre de l’extrait affiché autour du buzzer |
 | `public/js/youtube.js` | Lecteur YouTube calé sur l'horloge du serveur : chargement en silence avant le départ, puis recalage dès 0,3 s d'écart quand chacun écoute sur son appareil (testé dans `test/sync.test.js`) |

@@ -44,7 +44,7 @@ test('catalogue sans fichier public, sans réponse, y compris les anciennes copi
   const { call, storage } = fixture();
   assert.ok(!existsSync(new URL('../public/listes-de-base.json', import.meta.url)));
   const themes = await (await call('catalog')).json();
-  assert.equal(themes.length, 18);
+  assert.equal(themes.length, 19);
   for (const [i, theme] of themes.entries()) {
     assert.deepEqual(Object.keys(theme), ['id','name','count','ready']);
     assert.equal(theme.count, new Set(catalog[i].tracks.map((t) => t.videoId)).size);
