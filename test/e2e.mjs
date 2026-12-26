@@ -21,7 +21,7 @@ const FAKE_YT = `window.YT = { Player: class {
   }
   set(s) { this.pos = this.getCurrentTime(); this.t = Date.now(); this.state = s; setTimeout(() => this.o.events.onStateChange?.({ data: s }), 10); }
   getCurrentTime() { return this.state === 1 ? this.pos + (Date.now() - this.t) / 1000 : this.pos; }
-  getDuration() { return 200; } getPlayerState() { return this.state; } setVolume(v) { this.vol = v; }
+  getDuration() { return 200; } getPlayerState() { return this.state; } setVolume(v) { this.vol = v; } mute() { this.muted = true; } unMute() { this.muted = false; }
   load(o) { if (this.dead) return; this.state = 5; this.id = o.videoId; this.pos = o.startSeconds || 0; this.f.title = 'TITRE SECRET ' + o.videoId; }
   loadVideoById(o) { this.load(o); this.playVideo(); } cueVideoById(o) { this.load(o); }
   playVideo() { if (this.dead) return; if (this.blocked) return this.o.events.onAutoplayBlocked?.({}); if (this.state !== 1) this.set(1); }
@@ -132,7 +132,7 @@ async function hosted() {
   await host.button('Pause').click();
   await Promise.all([ana, cleo].map((p) => p.waitForFunction(() => window.yt.state === 2)));
   await host.button('Lecture').click();
-  await Promise.all([ana, cleo].map((p) => p.waitForFunction(() => window.yt.state === 1)));
+  await Promise.all([ana, cleo].map((p) => p.waitForFunction(() => window.yt.state === 1 && !window.yt.muted)));
   const html = await ana.content();
   assert.doesNotMatch(html, /TITRE SECRET|Bohemian|Queen/, 'aucun titre chez le joueur');
   // Le buzzer est un vrai cercle, bordé de 24 segments ; sans fin d'extrait réglée, il n'y a pas de temps affiché.
@@ -214,7 +214,7 @@ async function auto() {
   await screen.button('Lancer la partie').click();
   await ana.locator('.countdown').first().waitFor();
   await ana.locator('.timer').waitFor();
-  await screen.waitForFunction(() => window.yt?.state === 1);
+  await screen.waitForFunction(() => window.yt?.state === 1 && !window.yt.muted);
   assert.equal(await ana.evaluate(() => !!window.yt), false, 'pas de lecteur sur les téléphones');
   assert.doesNotMatch(await screen.content(), /TITRE SECRET|Bohemian|Formidable|Lucky|Balance/);
   const { title, artist } = VIDEOS[(await yt(screen)).id];
@@ -236,13 +236,13 @@ async function auto() {
   await screen.button('Pause').click();
   assert.equal(await ana.button('Reprendre').count(), 0);
   await screen.button('Reprendre').click();
-  await screen.waitForFunction(() => window.yt.state === 1);
+  await screen.waitForFunction(() => window.yt.state === 1 && !window.yt.muted);
   await screen.button('Pause').click();
   await screen.waitForFunction(() => window.yt.state === 2);
   await screen.button('Reprendre').click();
   // Le son passe sur les téléphones en cours de partie.
   await screen.getByLabel('Jouer la musique sur les téléphones').check();
-  await bob.waitForFunction(() => window.yt?.state === 1);
+  await bob.waitForFunction(() => window.yt?.state === 1 && !window.yt.muted);
   assert.equal(await screen.locator('iframe').count(), 0, 'l’écran se tait');
   await screen.getByLabel('Jouer la musique sur les téléphones').uncheck();
   await screen.button('Terminer').click();
@@ -294,7 +294,7 @@ async function blocked() {
   await owner.button('Touche ici').waitFor();
   await owner.evaluate(() => { yt.blocked = false; });
   await owner.button('Touche ici').tap();
-  await owner.waitForFunction(() => window.yt.state === 1);
+  await owner.waitForFunction(() => window.yt.state === 1 && !window.yt.muted);
   await owner.locator('.blocked').waitFor({ state: 'detached' });
 }
 
@@ -318,7 +318,7 @@ async function ready() {
   await owner.getByLabel('Ton pseudo').fill('Zoé');
   await owner.button(/Entrer/).click();
   await owner.button('Lancer la partie').click();
-  await owner.waitForFunction(() => window.yt?.state === 1);
+  await owner.waitForFunction(() => window.yt?.state === 1 && !window.yt.muted);
   const { id } = await yt(owner);
   const track = base.find((l) => l.id === 'films-series').tracks.find((t) => t.videoId === id);
   assert.equal(await owner.locator('.chips').textContent(), 'Titre');
@@ -406,7 +406,7 @@ async function voting() {
   const tv = await device('votant-tele', { viewport: { width: 1600, height: 900 } });
   await tv.goto(`${BASE}/ecran/${code}`);
   await owner.button('Lancer la partie à 3').click();
-  await owner.waitForFunction(() => window.yt?.state === 1);
+  await owner.waitForFunction(() => window.yt?.state === 1 && !window.yt.muted);
   assert.equal(await owner.button('Voir la réponse').count(), 0);
   // Un clic par erreur ne vote pas.
   await rival.button('Passer').tap();

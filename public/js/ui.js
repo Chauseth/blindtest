@@ -77,7 +77,9 @@ export const Gone = ({ code }) => html`
 export function useYouTube(state, now, { volume = 80, onBroken } = {}) {
   const player = useRef(null);
   const latest = useRef({});
-  latest.current = { play: state?.play || null, volume, onBroken };
+  latest.current = {
+    play: state?.play ? { ...state.play, together: state.sound === 'phones' } : null, volume, onBroken,
+  };
   const [blocked, setBlocked] = useState(false);
   const [offline, setOffline] = useState(false);
   const [bad, setBad] = useState(null);
@@ -94,7 +96,7 @@ export function useYouTube(state, now, { volume = 80, onBroken } = {}) {
     });
     player.current?.sync(latest.current.play);
   }).current;
-  useEffect(() => { player.current?.sync(latest.current.play); }, [state?.play?.videoId, state?.play?.pos, state?.play?.at, state?.idx]);
+  useEffect(() => { player.current?.sync(latest.current.play); }, [state?.play?.videoId, state?.play?.pos, state?.play?.at, state?.idx, state?.sound]);
   useEffect(() => { player.current?.setVolume(volume); }, [volume]);
   // Premier toucher : on relance nous-mêmes. S'il ne suffit pas, le suivant ira droit au lecteur.
   const retry = () => { setTried(true); player.current?.retry(); };

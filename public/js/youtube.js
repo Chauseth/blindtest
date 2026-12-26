@@ -15,6 +15,10 @@ export function loadApi() {
 }
 
 const PLAYING = 1; const PAUSED = 2; const BUFFERING = 3; const ENDED = 0;
+// Quand chacun écoute sur son appareil : écart toléré avec l'horloge commune (en secondes),
+// et nombre de recalages par départ, pour ne pas hacher la musique sur un réseau instable.
+const TOLERANCE = 0.3;
+const MAX_FIXES = 3;
 
 export class Player {
   /** callbacks : onBlocked(bool), onBroken(videoId), onOffline() */
@@ -26,6 +30,9 @@ export class Player {
     this.loaded = null;
     this.blocked = false;
     this.lastSeek = 0;
+    this.fixes = 0;
+    // Temps que met cet appareil à repartir après un saut, mesuré à chaque recalage.
+    this.lag = 0.2;
     const slot = document.createElement('div');
     parent.append(slot);
     this.parent = parent;
@@ -43,8 +50,11 @@ export class Player {
           onStateChange: ({ data }) => {
             if (data === PLAYING) {
               this.setBlocked(false);
+              this.playingSince = Date.now();
               if (!this.shouldPlay()) this.yt.pauseVideo();
-            }
+              clearTimeout(this.checker);
+              this.checker = setTimeout(() => this.apply(), 700);
+            } else if (data === PAUSED) this.apply();
           },
           onError: () => this.loaded && this.cb.onBroken?.(this.loaded),
           onAutoplayBlocked: () => this.shouldPlay() && this.setBlocked(true),
@@ -69,14 +79,29 @@ export class Player {
   retry() {
     this.loaded = null;
     this.asked = 0;
+    this.fixes = 0;
     this.setBlocked(false);
     this.apply();
   }
 
-  setVolume(volume) { this.volume = volume; if (this.ready) this.yt.setVolume(volume); }
+  setVolume(volume) {
+    this.volume = volume;
+    if (!this.ready) return;
+    this.yt.setVolume(volume);
+    if (this.muted) this.yt.mute();
+  }
 
-  /** want : { videoId, pos, at } où « at » est l'heure serveur de départ, ou null si en pause. */
-  sync(want) { this.want = want; this.apply(); }
+  silence(value) {
+    if (this.muted === value) return;
+    this.muted = value;
+    if (value) this.yt.mute(); else this.yt.unMute();
+  }
+
+  /**
+   * want : { videoId, pos, at, together } où « at » est l'heure serveur de départ, ou null si en pause,
+   * et « together » indique que plusieurs appareils jouent la même musique et doivent rester calés.
+   */
+  sync(want) { this.want = want; this.fixes = 0; this.landing = false; this.apply(); }
 
   shouldPlay() { return !!this.want && this.want.at !== null && this.now() >= this.want.at; }
 
@@ -98,11 +123,13 @@ export class Player {
       return;
     }
     const playing = this.shouldPlay();
+    // Avant l'heure, la vidéo se charge en silence : au départ, il n'y a plus rien à attendre du réseau.
+    this.silence(!playing);
     if (this.loaded !== want.videoId) {
       this.loaded = want.videoId;
-      this.since = Date.now();
-      const options = { videoId: want.videoId, startSeconds: this.target() };
-      if (playing) yt.loadVideoById(options); else yt.cueVideoById(options);
+      this.asked = 0;
+      this.landing = false;
+      yt.loadVideoById({ videoId: want.videoId, startSeconds: this.target() });
       this.lastSeek = Date.now();
     } else {
       const state = yt.getPlayerState();
@@ -110,22 +137,41 @@ export class Player {
         const duration = yt.getDuration() || Infinity;
         const target = this.target();
         if (state === ENDED || target > duration - 1) return;
-        if (state === PLAYING) {
-          if (Math.abs(yt.getCurrentTime() - target) > 1.5 && Date.now() - this.lastSeek > 4000) this.seek(target);
-        } else if (state !== BUFFERING) {
-          if (!this.asked) {
-            this.asked = Date.now();
-            this.seek(target);
-            yt.playVideo();
-          } else if (Date.now() - this.asked > 3500) this.setBlocked(true);
-        }
+        if (state === PLAYING) this.follow(yt.getCurrentTime() - target);
+        else if (!this.asked) {
+          this.asked = Date.now();
+          // Déjà prête au bon endroit : un saut inutile ferait perdre du temps.
+          const placed = state === PAUSED && Math.abs(yt.getCurrentTime() - target) < TOLERANCE;
+          if (!placed && state !== BUFFERING) this.seek(target);
+          yt.playVideo();
+        } else if (state !== BUFFERING && Date.now() - this.asked > 3500) this.setBlocked(true);
       } else {
-        if (state === PLAYING || state === BUFFERING) yt.pauseVideo();
-        if (state === PAUSED && Math.abs(yt.getCurrentTime() - this.target()) > 1) this.seek(this.target());
+        // Pendant le chargement on laisse venir la première image : la pause suivra, et le son est coupé.
+        if (state === PLAYING) yt.pauseVideo();
+        if (state === PAUSED && Math.abs(yt.getCurrentTime() - this.target()) > 0.1 && Date.now() - this.lastSeek > 800) this.seek(this.target());
       }
       if (!playing || state === PLAYING) { this.asked = 0; if (!playing) this.setBlocked(false); }
     }
     if (want.at !== null && !playing) this.starter = setTimeout(() => this.apply(), Math.min(1000, Math.max(0, want.at - this.now())));
+  }
+
+  /** Rattrape l'écart avec l'horloge commune (négatif : cet appareil est en retard). */
+  follow(drift) {
+    const now = Date.now();
+    if (!this.want.together || this.fixes >= MAX_FIXES) {
+      if (Math.abs(drift) > 1.5 && now - this.lastSeek > 4000) this.seek(this.target());
+      return;
+    }
+    // Juste après un départ ou un saut, la position annoncée par YouTube n'est pas encore fiable.
+    if (now - this.lastSeek < 1000 || now - this.playingSince < 600) return;
+    if (this.landing) {
+      this.landing = false;
+      this.lag = Math.min(2, Math.max(0, this.lag - drift));
+    }
+    if (Math.abs(drift) <= TOLERANCE) return;
+    this.fixes++;
+    this.landing = true;
+    this.seek(this.target() + this.lag);
   }
 
   seek(target) { this.lastSeek = Date.now(); this.yt.seekTo(target, true); }
@@ -134,6 +180,7 @@ export class Player {
     this.dead = true;
     clearInterval(this.timer);
     clearTimeout(this.starter);
+    clearTimeout(this.checker);
     this.guard.disconnect();
     this.yt?.destroy?.();
     this.parent.replaceChildren();

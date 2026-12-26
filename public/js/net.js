@@ -14,6 +14,12 @@ export async function api(path, { method = 'GET', body } = {}) {
 export function connect(code, params, { onState, onStatus, onError, onGone }) {
   let ws; let timer; let beat; let tries = 0; let closed = false; let lastPong = 0;
   const clock = { offset: 0, rtt: Infinity };
+  // Quelques allers-retours suffisent : le plus rapide donne la meilleure estimation de l'heure du serveur.
+  let measured = 0;
+  const measure = () => {
+    measured = Date.now();
+    for (let i = 0; i < 4; i++) setTimeout(() => raw({ t: 'time', c: Date.now() }), i * 250);
+  };
   const query = new URLSearchParams(Object.entries(params).filter(([, v]) => v));
 
   function open() {
@@ -25,7 +31,7 @@ export function connect(code, params, { onState, onStatus, onError, onGone }) {
       lastPong = Date.now();
       clock.rtt = Infinity;
       onStatus(true);
-      for (let i = 0; i < 4; i++) setTimeout(() => raw({ t: 'time', c: Date.now() }), i * 250);
+      measure();
       clearInterval(beat);
       beat = setInterval(() => {
         if (Date.now() - lastPong > 45000) return socket.close();
@@ -38,9 +44,13 @@ export function connect(code, params, { onState, onStatus, onError, onGone }) {
       const msg = JSON.parse(data);
       if (msg.t === 'time') {
         const rtt = Date.now() - msg.c;
-        if (rtt < clock.rtt) Object.assign(clock, { rtt, offset: msg.s - msg.c - rtt / 2 });
+        const offset = msg.s - msg.c - rtt / 2;
+        // Deux mesures incompatibles : l'horloge de l'appareil a été remise à l'heure entre-temps.
+        const moved = Math.abs(offset - clock.offset) > (rtt + clock.rtt) / 2;
+        if (rtt < clock.rtt || moved) Object.assign(clock, { rtt, offset });
       } else if (msg.t === 'state') {
         if (clock.rtt === Infinity) clock.offset = msg.now - Date.now();
+        if (Date.now() - measured > 30000) measure();
         onState(msg.state);
       } else if (msg.t === 'error') onError(msg.error);
     };
