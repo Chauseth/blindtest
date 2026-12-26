@@ -4,6 +4,7 @@ import { connect } from './net.js';
 import { play } from './sound.js';
 import { formats, rules, reportReasons } from './catalog.js';
 import { Player } from './youtube.js';
+import { ChangeThemes } from './themes.js';
 
 export { html, useEffect, useRef, useState };
 
@@ -39,6 +40,14 @@ export function Leave({ state, end }) {
     <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M3 11.5 12 4l9 7.5M5.5 9.5V20h13V9.5M10 20v-5.5h4V20"/></svg>
     <span>Accueil</span></button>`;
 }
+
+export const Stepper = ({ label, value, set, min = 0, max = 100, step = 1, unit = '' }) => html`
+  <div class="stepper" role="group" aria-label=${label}>
+    <span>${label}</span>
+    <button type="button" aria-label=${`Moins, ${label}`} disabled=${value <= min} onClick=${() => set(Math.max(min, value - step))}>−</button>
+    <output>${value}${unit}</output>
+    <button type="button" aria-label=${`Plus, ${label}`} disabled=${value >= max} onClick=${() => set(Math.min(max, value + step))}>+</button>
+  </div>`;
 
 /** Connexion à une partie : renvoie l'état reçu du serveur. */
 export function useRoom(code, params) {
@@ -394,11 +403,12 @@ export function AutoControls({ state, send }) {
     const n = state.players.filter((p) => p.online).length;
     return html`<div class="controls">
       ${owner && state.teams.length > 0 && n > 0 && html`<button class="btn" onClick=${act('draw')}>Tirer les équipes au sort</button>`}
+      <${ChangeThemes} state=${state} send=${send} />
       <button class="btn main" disabled=${!n} onClick=${act('start')}>${n ? `Lancer la partie à ${n}` : 'En attente de joueurs…'}</button>
     </div>${sound}`;
   }
   if (phase === 'finished') {
-    return html`<div class="controls">${owner && html`<button class="btn" onClick=${act('lobby')}>Changer les équipes</button>`}<button class="btn main" onClick=${act('start')}>Rejouer</button></div>`;
+    return html`<div class="controls">${owner && html`<button class="btn" onClick=${act('lobby')}>Changer les équipes</button>`}<${ChangeThemes} state=${state} send=${send} /><button class="btn main" onClick=${act('start')}>Rejouer</button></div>`;
   }
   const pending = state.contested;
   return html`${review}<div class="controls">

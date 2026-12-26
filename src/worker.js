@@ -4,6 +4,8 @@ import { away, back, clean, cleanTracks, createGame, draw, drawRounds, suspend, 
 import { catalog, summary, clipRef } from './catalog.js';
 import { isBase } from '../public/js/catalog.js';
 
+/** Avant la première partie ou entre deux parties. */
+const between = (game) => ['lobby', 'finished'].includes(game.phase);
 // Le caractère « : » n'est jamais produit par groupKey.
 const maintenance = (env) => env.GROUPS.get(env.GROUPS.idFromName('internal:catalog'));
 const LETTERS = 'BCDFGHJKLMNPQRSTVWXZ';
@@ -49,6 +51,7 @@ export default {
       const room = env.ROOMS.get(env.ROOMS.idFromName(code));
       if (path[2] === 'ws') return room.fetch(request);
       const info = await room.info();
+      if (info && path[2] === 'themes' && method === 'POST') return changeThemes(await body(request), env, room, info.mode);
       return info ? json(info) : fail('Aucune partie avec ce code.', 404);
     }
 
@@ -93,24 +96,26 @@ export default {
   },
 };
 
-async function createRoom(data, env) {
-  if (!data) return fail('Demande illisible.');
+/** Rassemble les morceaux des catégories demandées, à la création d'une partie comme avant une revanche. */
+async function gather(data, env) {
+  if (!data) return { refused: fail('Demande illisible.') };
+  const refuse = (error, status) => ({ refused: fail(error, status) });
   const rounds = Array.isArray(data.rounds) ? data.rounds : null;
-  if (rounds && (rounds.length < 2 || rounds.length > 10)) return fail('Choisis de 2 à 10 manches.');
+  if (rounds && (rounds.length < 2 || rounds.length > 10)) return refuse('Choisis de 2 à 10 manches.');
   const asked = rounds ? rounds.map((r) => r?.id) : Array.isArray(data.listIds) ? data.listIds : [data.listId].filter(Boolean);
   const ids = [...new Set(asked.map(String))];
-  if (asked.some((id) => typeof id !== 'string') || ids.length > 120 || ids.some((id) => !/^[\w-]{1,40}$/.test(id))) return fail('Sélection invalide.');
+  if (asked.some((id) => typeof id !== 'string') || ids.length > 120 || ids.some((id) => !/^[\w-]{1,40}$/.test(id))) return refuse('Sélection invalide.');
   const key = groupKey(data.group);
   const privateIds = ids.filter((id) => !id.startsWith('catalog-'));
   const found = key && privateIds.length ? await env.GROUPS.get(env.GROUPS.idFromName(key)).many(privateIds) : [];
   if (privateIds.length < ids.length) found.push(...catalog);
   const sources = new Map(found.map((l) => [l.id, l]));
-  if (ids.some((id) => !sources.has(id))) return fail('Une liste a disparu. Recharge la page.', 404);
+  if (ids.some((id) => !sources.has(id))) return refuse('Une liste a disparu. Recharge la page.', 404);
   const secretQueue = ids.some((id) => isBase({ id }));
   const lists = (rounds ? asked : ids).map((id) => sources.get(id).tracks
     .filter((t) => data.mode !== 'auto' || t.title || t.artist)
     .map((t) => ({ ...t, sourceId: id })));
-  if (data.mode === 'auto' && !lists.some((l) => l.length)) return fail('Choisis une liste avec des réponses.');
+  if (data.mode === 'auto' && !lists.some((l) => l.length)) return refuse('Choisis une liste avec des réponses.');
   const count = int(data.count, 1, 300, 300);
   const config = rounds?.map((r) => {
     const buzz = data.mode === 'auto' && r.answer === 'buzz';
@@ -122,18 +127,44 @@ async function createRoom(data, env) {
       ...(data.mode === 'auto' ? { answer: buzz ? 'buzz' : 'free' } : {}),
     };
   });
-  const evening = config && drawRounds(lists, config);
-  if (evening && evening.plan.length !== config.length) return fail('Une manche est vide après retrait des doublons. Change de thème ou réduis le nombre de morceaux.');
-  const tracks = evening ? evening.tracks : data.random ? draw(lists, count) : lists.flat();
-  const themes = rounds ? [] : ids.map((id) => sources.get(id).name);
-  const pool = data.random || rounds ? { lists, count, rounds: config || null } : null;
+  return {
+    group: key,
+    secretQueue,
+    themes: rounds ? [] : ids.map((id) => sources.get(id).name),
+    setup: { ids: rounds ? asked : ids, count, random: !!data.random || !!rounds, rounds: config || null },
+    lists,
+  };
+}
+
+const EMPTY_ROUND = 'Une manche est vide après retrait des doublons. Change de catégorie ou réduis le nombre de morceaux.';
+
+/** Tire les morceaux selon les réglages, ou renvoie null si une manche reste vide. */
+function pick(lists, { count, random, rounds }, played = []) {
+  if (!rounds) return { tracks: random ? draw(lists, count, played) : lists.flat(), plan: [] };
+  const drawn = drawRounds(lists, rounds, played);
+  return drawn.plan.length === rounds.length ? drawn : null;
+}
+
+async function createRoom(data, env) {
+  const { refused, lists, ...chosen } = await gather(data, env);
+  if (refused) return refused;
+  const drawn = pick(lists, chosen.setup);
+  if (!drawn) return fail(EMPTY_ROUND);
   for (let i = 0; i < 20; i++) {
     const code = Array.from(crypto.getRandomValues(new Uint8Array(4)), (n) => LETTERS[n % LETTERS.length]).join('');
     const ownerToken = crypto.randomUUID();
     const room = env.ROOMS.get(env.ROOMS.idFromName(code));
-    if (await room.create({ ...data, group: key, secretQueue, plan: evening?.plan, themes, themeIds: rounds ? [] : ids, tracks, code, ownerToken }, pool)) return json({ code, ownerToken });
+    if (await room.create({ ...data, ...chosen, ...drawn, code, ownerToken }, lists)) return json({ code, ownerToken });
   }
   return fail('Impossible de créer la partie, réessaie.', 503);
+}
+
+/** Même code, mêmes joueurs, mêmes équipes : seules les catégories changent. */
+async function changeThemes(data, env, room, mode) {
+  const { refused, ...chosen } = await gather(data && { ...data, mode }, env);
+  if (refused) return refused;
+  const { error, status } = await room.changeThemes(String(data.owner ?? ''), chosen);
+  return error ? fail(error, status) : json({ ok: true });
 }
 
 /** Les listes de musiques d'un groupe d'amis. */
@@ -242,31 +273,60 @@ export class Room extends DurableObject {
     ctx.blockConcurrencyWhile(async () => { this.game = (await ctx.storage.get('game')) || null; });
   }
 
-  async create(options, pool) {
+  async create(options, lists) {
     if (this.game) return false;
     this.game = createGame(options);
     // Garder les références des listes hors des pistes diffusées aux navigateurs.
     this.game.reportGroup = options.group;
-    this.game.sources = options.tracks.slice(0, this.game.tracks.length).map((t) => t.sourceId);
-    if (pool) await this.savePool(pool);
+    this.setTracks(options.tracks);
+    await this.savePool(lists, options.setup);
     await this.save();
     return true;
   }
 
+  /** Entre deux parties, le créateur choisit d'autres catégories. Les morceaux déjà joués restent écartés tant qu'il y en a d'autres. */
+  async changeThemes(ownerToken, { group, secretQueue, themes, setup, lists }) {
+    if (!this.game || ownerToken !== this.game.ownerToken) return { error: 'Seul le créateur peut changer les catégories.', status: 403 };
+    const busy = { error: 'Termine d’abord la partie en cours.', status: 409 };
+    if (!between(this.game)) return busy;
+    const before = this.game.started ? this.game.tracks.map((t) => t.videoId) : [];
+    const played = [...new Set([...(await this.ctx.storage.get('pool'))?.played || [], ...before])];
+    const drawn = pick(lists, setup, played);
+    if (!drawn) return { error: EMPTY_ROUND, status: 400 };
+    if (!drawn.tracks.length) return { error: 'Choisis au moins une catégorie.', status: 400 };
+    // La partie a pu être lancée pendant la lecture du stockage.
+    if (!between(this.game)) return busy;
+    Object.assign(this.game, { themes, setup, secretQueue, reportGroup: group, plan: drawn.plan, themeIds: setup.rounds ? [] : setup.ids, started: false });
+    this.setTracks(drawn.tracks);
+    this.broadcast();
+    await this.savePool(lists, setup, played);
+    await this.save();
+    return {};
+  }
+
+  setTracks(tracks) {
+    this.game.tracks = cleanTracks(tracks);
+    this.game.sources = tracks.slice(0, this.game.tracks.length).map((t) => t.sourceId);
+  }
+
   /** Les listes complètes servent aux parties suivantes. Une clé par liste, à cause de la taille maximale d'une valeur. */
-  async savePool({ lists, count, rounds }) {
-    await this.ctx.storage.put('pool', { size: lists.length, count, rounds, played: [] });
+  async savePool(lists, { count, random, rounds }, played = []) {
+    for (const key of (await this.ctx.storage.list({ prefix: 'pool:' })).keys()) await this.ctx.storage.delete(key);
+    await this.ctx.storage.put('pool', { size: lists.length, count, random, rounds, played });
+    // Une liste jouée dans l'ordre n'est jamais retirée au sort : inutile de la garder en double.
+    if (!random) return;
     for (let i = 0; i < lists.length; i++) await this.ctx.storage.put(`pool:${i}`, lists[i]);
   }
 
   /** Avant de rejouer : on tire d'autres morceaux que ceux des parties précédentes. */
   async redraw() {
     const pool = await this.ctx.storage.get('pool');
-    if (!pool) return;
+    // Les parties créées avant cette évolution n'ont pas de champ « random », mais n'ont une réserve que si elles sont mélangées.
+    if (!pool || pool.random === false) return;
     const lists = [...(await this.ctx.storage.list({ prefix: 'pool:' })).values()];
     const played = [...new Set([...pool.played, ...this.game.tracks.map((t) => t.videoId)])];
     const known = new Set(lists.flat().map((t) => t.videoId));
-    // Tout a été joué : on repart de zéro.
+    // Tout a été joué : on repart de zéro, sans oublier ce qui vient d'autres catégories.
     const left = [...known].filter((id) => !played.includes(id)).length;
     if (pool.rounds) {
       const { tracks, plan } = drawRounds(lists, pool.rounds, played);
@@ -276,7 +336,7 @@ export class Room extends DurableObject {
       this.game.sources = this.game.tracks.map((t) => t.sourceId);
       this.game.tracks = cleanTracks(this.game.tracks);
     }
-    await this.ctx.storage.put('pool', { ...pool, played: left ? played : [] });
+    await this.ctx.storage.put('pool', { ...pool, played: left ? played : played.filter((id) => !known.has(id)) });
   }
 
   async info() { return this.game && { code: this.game.code, mode: this.game.mode, phase: this.game.phase }; }
@@ -417,7 +477,7 @@ export class Room extends DurableObject {
       const player = this.game.players[who.playerId];
       if (player) changed = playerAction(this.game, player, msg, now, this.online());
       const control = mayControl(this.game, { owner: who.owner, player }, msg);
-      if (control && msg.t === 'start' && this.game.started && ['lobby', 'finished'].includes(this.game.phase)) {
+      if (control && msg.t === 'start' && this.game.started && between(this.game)) {
         this.game.started = false;
         await this.redraw();
       }

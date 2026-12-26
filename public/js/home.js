@@ -1,5 +1,6 @@
-import { Link, Logo, go, html, songs, useEffect, useState } from './ui.js';
-import { formats, rules, isBase } from './catalog.js';
+import { Link, Logo, Stepper, go, html, songs, useEffect, useState } from './ui.js';
+import { formats, rules } from './catalog.js';
+import { ListSelect, PickList, RoundList, loadLists, playable } from './themes.js';
 import { api } from './net.js';
 import { groupCode, lastRoom, ownerToken, setOwnerToken } from './store.js';
 
@@ -43,27 +44,8 @@ const Choice = ({ name, value, current, set, title, text }) => html`
     <b>${title}</b><span>${text}</span>
   </label>`;
 
-export const Stepper = ({ label, value, set, min = 0, max = 100, step = 1, unit = '' }) => html`
-  <div class="stepper" role="group" aria-label=${label}>
-    <span>${label}</span>
-    <button type="button" aria-label=${`Moins, ${label}`} disabled=${value <= min} onClick=${() => set(Math.max(min, value - step))}>−</button>
-    <output>${value}${unit}</output>
-    <button type="button" aria-label=${`Plus, ${label}`} disabled=${value >= max} onClick=${() => set(Math.min(max, value + step))}>+</button>
-  </div>`;
-
 function loadPrefs(key) {
   try { return JSON.parse(localStorage.getItem('bt:' + key)) || {}; } catch { return {}; }
-}
-
-const groups = (items) => [
-  ['Mes listes', items.filter((l) => !isBase(l))],
-  ['Catalogue Blindtest', items.filter((l) => isBase(l))],
-].filter(([, lists]) => lists.length);
-
-function ListSelect({ items, value, change, label }) {
-  return html`<select aria-label=${label} value=${value} onChange=${(e) => change(e.target.value)}>
-    ${groups(items).map(([name, lists]) => html`<optgroup label=${name}>${lists.map((l) => html`<option value=${l.id}>${l.name} · ${l.size}</option>`)}</optgroup>`)}
-  </select>`;
 }
 
 export function Create() {
@@ -91,7 +73,7 @@ export function Create() {
   // Une soirée sans animateur choisit sa façon de jouer manche par manche.
   const buzzing = auto && (party ? rounds.some((r) => r.answer === 'buzz') : answer === 'buzz');
   const writing = auto && (party ? rounds.some((r) => r.answer !== 'buzz') : answer !== 'buzz');
-  const items = (lists || []).map((l) => ({ ...l, size: auto ? l.ready : l.count })).filter((l) => l.size);
+  const items = playable(lists, auto);
   const chosen = items.filter((l) => picked.includes(l.id));
   const total = chosen.reduce((n, l) => n + l.size, 0);
   const mix = auto || random || chosen.length > 1;
@@ -102,8 +84,7 @@ export function Create() {
     : quick ? Math.min(count, selected?.size || 0) : mix ? Math.min(count, total) : total;
   const minutes = Math.ceil(n * ((auto ? duration : 30) + 13) / 60);
   useEffect(() => {
-    Promise.all([api('groups/' + group + '/lists'), api('catalog')]).then(([own, base]) => {
-      const all = [...own.filter((l) => !isBase(l)), ...base];
+    loadLists(group).then((all) => {
       setLists(all);
       if (party && !rounds.length) {
         const defaults = ['annees-80', 'films-series', 'dancefloor'].map((id) => all.find((l) => l.id === 'catalog-' + id));
@@ -111,12 +92,6 @@ export function Create() {
       }
     }).catch((e) => setError(e.message));
   }, []);
-  const update = (i, patch) => set({ rounds: rounds.map((r, j) => i === j ? { ...r, ...patch } : r) });
-  function move(i, j) {
-    const next = [...rounds];
-    [next[i], next[j]] = [next[j], next[i]];
-    set({ rounds: next });
-  }
   function save(suffix = '') {
     try { localStorage.setItem('bt:' + key + suffix, JSON.stringify(config)); return true; }
     catch { setError('Les préférences ne peuvent pas être enregistrées sur cet appareil.'); return false; }
@@ -171,28 +146,10 @@ export function Create() {
         </div></fieldset>${audio}
       ` : step === 1 && party ? html`
         <p class="hint">Chaque vidéo passe une seule fois. Si deux thèmes se recoupent, la manche peut être plus courte.</p>
-        ${rounds.map((r, i) => html`<section class="round-card">
-          <div class="row"><h2>Manche ${i+1}</h2><span class="grow"></span>
-          <button type="button" class="btn small" aria-label="Monter" disabled=${!i} onClick=${() => move(i,i-1)}>↑</button>
-          <button type="button" class="btn small" aria-label="Descendre" disabled=${i === rounds.length-1} onClick=${() => move(i,i+1)}>↓</button>
-          <button type="button" class="btn small" disabled=${rounds.length <= 2} onClick=${() => set({ rounds: rounds.filter((_, j) => j !== i) })}>Retirer</button></div>
-          <${ListSelect} label=${`Thème de la manche ${i+1}`} items=${items} value=${r.id} change=${(id) => update(i,{ id })} />
-          ${!find(r.id) && html`<p class="error">Liste indisponible, choisis un autre thème.</p>`}
-          ${auto && html`<div class="formats" role="group" aria-label=${`Façon de jouer la manche ${i+1}`}>${['free', 'buzz'].map((id) => html`
-            <button type="button" class=${`btn ${(r.answer || 'free') === id ? 'main' : ''}`} aria-pressed=${(r.answer || 'free') === id}
-              onClick=${() => update(i, { answer: id, rule: id === 'buzz' && r.rule === 'race' ? 'classic' : r.rule })}>${formats[id][0]}</button>`)}</div>`}
-          <select aria-label="Règle" value=${r.rule} onChange=${(e) => update(i,{ rule: e.target.value })}>
-          ${Object.entries(rules).filter(([id]) => (auto ? id !== 'race' || r.answer !== 'buzz' : ['classic', 'double'].includes(id))).map(([id,label]) => html`<option value=${id}>${label}</option>`)}</select>
-          <${Stepper} label="Morceaux" min=${1} max=${30} value=${r.count} set=${(count) => update(i,{ count })} />
-        </section>`)}
-        <button type="button" class="btn" disabled=${rounds.length >= 10} onClick=${() => set({ rounds: [...rounds,{ id: (items.find((l) => !rounds.some((r) => r.id === l.id)) || items[0]).id, count: 5, rule: 'classic' }] })}>+ Ajouter une manche</button>
+        <${RoundList} items=${items} rounds=${rounds} auto=${auto} change=${(rounds) => set({ rounds })} />
       ` : step === 1 ? html`
         ${!auto && html`<p class="hint">Tu peux aussi ajouter des liens pendant la partie.</p>`}
-        ${groups(items).map(([name, lists]) => html`<fieldset><legend>${name}</legend>
-          <div class="picklist">${lists.map((l) => html`<label class="check"><input type="checkbox" checked=${picked.includes(l.id)} onChange=${(e) => set({ picked: e.target.checked ? [...picked,l.id] : picked.filter((id) => id !== l.id) })} />
-          <b>${l.name}</b><span>${songs(l.size)}</span></label>`)}</div>
-          <button type="button" class="textlink" onClick=${() => set({ picked: lists.every((l) => picked.includes(l.id)) ? picked.filter((id) => !lists.some((l) => l.id === id)) : [...new Set([...picked,...lists.map((l) => l.id)])] })}>Tout cocher / décocher</button>
-        </fieldset>`)}
+        <${PickList} items=${items} picked=${picked} change=${(picked) => set({ picked })} />
         <${Link} to="/listes" class="textlink">Gérer mes listes<//>
         ${!auto && chosen.length === 1 && html`<label class="check"><input type="checkbox" checked=${random} onChange=${(e) => set({ random: e.target.checked })} /> Mélanger les morceaux</label>`}
         ${mix && total > 0 && html`${countChoice}<p class="hint">Il y en a ${total} en tout, avant retrait des doublons. Tirage équilibré entre les listes.</p>`}

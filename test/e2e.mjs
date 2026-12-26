@@ -219,7 +219,7 @@ async function auto() {
   assert.doesNotMatch(await screen.content(), /TITRE SECRET|Bohemian|Formidable|Lucky|Balance/);
   const { title, artist } = VIDEOS[(await yt(screen)).id];
   const answer = async (page, text) => { await page.getByLabel('Ta réponse').fill(text); await page.button('Envoyer').click(); };
-  await answer(bob, 'nimporte quoi');
+  await answer(bob, 'zzzzzz');
   await waitText(bob, ': non');
   await answer(bob, artist.slice(0, -2));
   await bob.locator('.reply').filter({ hasText: /presque pour l’artiste|Bien joué/ }).waitFor();
@@ -440,7 +440,79 @@ async function voting() {
   await owner.shot('passer-reponse');
 }
 
-const results = await Promise.allSettled([hosted(), auto(), blocked(), ready(), buzzer(), leaving(), voting()]);
+/** Rejouer avec d'autres catégories : même code, mêmes joueurs, rien à refaire sur les téléphones. */
+async function rematch() {
+  const owner = await phone('revanche');
+  await owner.goto(`${BASE}/creer?format=quick`);
+  await owner.getByLabel('Thème').selectOption('catalog-rock');
+  await owner.getByText('De chaque téléphone').click();
+  await owner.button('Créer la partie').click();
+  await owner.getByLabel('Ton pseudo').fill('Max');
+  await owner.button(/Entrer/).click();
+  const code = owner.url().split('/').pop();
+  const friend = await phone('revanche-ami');
+  await enter(friend, code, 'Lou');
+  const tv = await device('revanche-tele', { viewport: { width: 1600, height: 900 } });
+  await tv.goto(`${BASE}/ecran/${code}`);
+  await owner.button('Lancer la partie à 2').click();
+  await friend.locator('.programme').filter({ hasText: 'Rock' }).waitFor();
+  await owner.button('Terminer').click();
+  await friend.button('Retour à l’accueil').waitFor();
+  assert.equal(await friend.button('Changer les catégories').count(), 0, 'réservé au créateur');
+  await owner.shot('revanche-fin');
+  await owner.button('Changer les catégories').tap();
+  await waitText(owner, 'Tu viens de jouer : Rock.');
+  const again = owner.button('Rejouer avec ce choix');
+  await owner.getByLabel(/^K-pop/).waitFor();
+  assert.ok(await again.isDisabled());
+  await owner.getByLabel(/^K-pop/).check();
+  if (SHOTS) await owner.screenshot({ path: `${SHOTS}/revanche-choix.png` });
+  const wide = await owner.evaluate(() => document.querySelector('dialog').scrollWidth - document.querySelector('dialog').clientWidth);
+  assert.ok(wide <= 0, `débordement ${wide}`);
+  await again.tap();
+  for (const page of [owner, friend, tv]) await page.locator('.programme').filter({ hasText: 'K-pop' }).waitFor();
+  await owner.waitForFunction(() => window.yt?.state === 1 && !window.yt.muted);
+  await waitText(friend, 'Lou');
+  await owner.button('Terminer').click();
+  // Dans la salle d'attente, le choix ne lance pas la partie. Annuler ne change rien.
+  await owner.button('Changer les équipes').click();
+  await owner.button('Changer les catégories').tap();
+  await owner.button('Annuler').tap();
+  await friend.locator('.programme').filter({ hasText: 'K-pop' }).waitFor();
+  await owner.button('Changer les catégories').tap();
+  await owner.getByLabel(/^Rock/).check();
+  await owner.getByLabel(/^Années 80/).check();
+  await owner.button('Valider ce choix').tap();
+  await friend.locator('.programme').filter({ hasText: '2 catégories mélangées' }).waitFor();
+  await owner.button('Lancer la partie à 2').waitFor();
+  await owner.shot('revanche-salle');
+}
+
+/** Une soirée garde ses réglages et ne change que les manches retouchées. */
+async function evening() {
+  const host = await device('soiree');
+  await host.goto(BASE);
+  const { code, ownerToken } = await host.evaluate(async () => (await fetch('/api/rooms', { method: 'POST', body: JSON.stringify({
+    mode: 'host', sound: 'main', teams: 0, points: { title: 1, artist: 1 }, rounds: [{ id: 'catalog-rock', count: 2 }, { id: 'catalog-disco', count: 3, rule: 'double' }] }) })).json());
+  await host.evaluate(([c, t]) => localStorage.setItem(`bt:owner:${c}`, t), [code, ownerToken]);
+  const friend = await phone('soiree-ami');
+  await enter(friend, code, 'Lou');
+  await host.goto(`${BASE}/animer/${code}`);
+  await host.button('Commencer la partie').click();
+  await host.button('Terminer').click();
+  await host.button('Changer les manches').click();
+  await host.getByLabel('Thème de la manche 1').selectOption('catalog-k-pop');
+  assert.equal(await host.getByLabel('Thème de la manche 2').inputValue(), 'catalog-disco');
+  if (SHOTS) await host.screenshot({ path: `${SHOTS}/revanche-soiree.png` });
+  await host.button('Rejouer avec ce choix').click();
+  await friend.locator('.programme').filter({ hasText: 'K-pop · 1/2' }).waitFor();
+  await host.button('Lecture').click();
+  await host.waitForFunction(() => window.yt?.state === 1);
+}
+
+const only = process.env.ONLY?.split(',');
+const games = Object.entries({ hosted, auto, blocked, ready, buzzer, leaving, voting, rematch, evening }).filter(([name]) => !only || only.includes(name));
+const results = await Promise.allSettled(games.map(([, play]) => play()));
 for (const [name, page] of pages) if (await page.evaluate(() => window.RELOADED)) errors.push(`${name}: lecteur rechargé en cours de partie`);
 // On ne laisse pas de listes d'essai derrière soi, surtout sur un vrai site.
 await Promise.all(listPages.map((page) => page.evaluate(async () => {
@@ -448,6 +520,7 @@ await Promise.all(listPages.map((page) => page.evaluate(async () => {
   for (const list of await (await fetch(base)).json()) await fetch(`${base}/${list.id}?version=${list.updated}`, { method: 'DELETE' });
 }).catch(() => {})));
 await browser.close();
-['animée', 'sans animateur', 'son bloqué', 'listes toutes prêtes', 'au buzzer automatique', 'quittée puis reprise', 'avec vote pour passer'].forEach((n, i) => console.log(results[i].status === 'fulfilled' ? `ok  partie ${n}` : `KO  partie ${n}\n${results[i].reason.stack}`));
+const names = { hosted: 'animée', auto: 'sans animateur', blocked: 'son bloqué', ready: 'listes toutes prêtes', buzzer: 'au buzzer automatique', leaving: 'quittée puis reprise', voting: 'avec vote pour passer', rematch: 'rejouée sur d’autres catégories', evening: 'de soirée aux manches changées' };
+games.forEach(([name], i) => console.log(results[i].status === 'fulfilled' ? `ok  partie ${names[name]}` : `KO  partie ${names[name]}\n${results[i].reason.stack}`));
 if (errors.length) console.log('Erreurs de page :', errors);
 process.exit(errors.length || results.some((r) => r.status === 'rejected') ? 1 : 0);

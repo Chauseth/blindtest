@@ -301,3 +301,65 @@ test('vote pour passer : le départ d’un joueur peut suffire à la majorité',
   await room.webSocketClose(b);
   assert.deepEqual([g.phase,g.last.kind],['reveal','skip']);
 });
+
+test('entre deux parties, le créateur change de catégories sans perdre les joueurs', async () => {
+  const { call, room, storage } = fixture();
+  const { code, ownerToken: owner } = await (await call('rooms','POST',{ mode:'auto', teams:2, listIds:['catalog-rock','catalog-disco'], random:true, count:6 })).json();
+  const g = room.game;
+  const { player } = join(g,{ name:'Zoé', token:crypto.randomUUID() });
+  const change = (data) => call(`rooms/${code}/themes`,'POST',{ owner, random:true, count:4, ...data });
+  assert.equal((await change({ owner:'intrus', listIds:['catalog-k-pop'] })).status,403);
+  assert.equal((await change({ owner:undefined, listIds:['catalog-k-pop'] })).status,403);
+  assert.equal((await change({ listIds:[] })).status,400);
+  assert.equal((await change({ listIds:['catalog-inconnue'] })).status,404);
+  ownerAction(g,{ t:'start' },0);
+  assert.equal((await change({ listIds:['catalog-k-pop'] })).status,409,'jamais en pleine partie');
+  const first = g.tracks.map((t) => t.videoId);
+  const team = player.teamId;
+  player.score = 5;
+  ownerAction(g,{ t:'finish' },0);
+  assert.deepEqual(view(g,{ role:'tv', owner:true }).setup.ids,['catalog-rock','catalog-disco']);
+  assert.equal(view(g,{ role:'player', playerId:player.id }).setup,undefined);
+
+  assert.equal((await change({ listIds:['catalog-k-pop'], mode:'host' })).status,200);
+  assert.deepEqual([g.code,g.mode,g.themes,g.tracks.length],[code,'auto',['K-pop'],4]);
+  assert.deepEqual([g.players[player.id].name,player.teamId],['Zoé',team]);
+  const socket = { readyState:1, deserializeAttachment: () => ({ role:'tv', owner:true }), send() {} };
+  const drawn = g.tracks.map((t) => t.videoId);
+  await room.webSocketMessage(socket,JSON.stringify({ t:'start' }));
+  assert.equal(g.phase,'playing');
+  assert.equal(player.score,0);
+  assert.deepEqual(g.tracks.map((t) => t.videoId),drawn);
+  assert.equal(view(g,{ role:'player', playerId:player.id }).theme,'K-pop');
+  assert.deepEqual([...storage.list({ prefix:'pool:' }).keys()],['pool:0'],'plus aucune trace des anciennes catégories');
+
+  // « Rejouer » reste ensuite dans la nouvelle catégorie, et revenir à la première ne répète pas ses morceaux.
+  ownerAction(g,{ t:'finish' },0);
+  await room.webSocketMessage(socket,JSON.stringify({ t:'start' }));
+  assert.ok(g.sources.every((id) => id === 'catalog-k-pop') && !g.tracks.some((t) => drawn.includes(t.videoId)));
+  ownerAction(g,{ t:'finish' },0);
+  await change({ listIds:['catalog-rock','catalog-disco'], count:10 });
+  assert.equal(g.tracks.length,10);
+  assert.ok(!g.tracks.some((t) => first.includes(t.videoId)));
+});
+
+test('une soirée change ses manches, et une liste jouée dans l’ordre le reste', async () => {
+  const { call, room } = fixture();
+  const { code, ownerToken: owner } = await (await call('rooms','POST',{ mode:'auto', rounds:[{ id:'catalog-rock', count:2 },{ id:'catalog-disco', count:2 }] })).json();
+  const g = room.game;
+  assert.deepEqual(view(g,{ role:'tv', owner:true }).setup.ids,['catalog-rock','catalog-disco']);
+  const rounds = [{ id:'catalog-k-pop', count:3, answer:'buzz' },{ id:'catalog-rock', count:1, rule:'double' },{ id:'catalog-k-pop', count:2 }];
+  assert.equal((await call(`rooms/${code}/themes`,'POST',{ owner, rounds })).status,200);
+  assert.deepEqual(g.plan.map((r) => [r.name,r.start,r.count,r.answer]),[['K-pop',0,3,'buzz'],['Rock',3,1,'free'],['K-pop',4,2,'free']]);
+
+  const hosted = fixture();
+  const videos = ['a','b','c'].map((c) => ({ videoId:c.repeat(11), title:c }));
+  await hosted.call(root + '/perso','PUT',{ name:'Perso', tracks:videos });
+  const made = await (await hosted.call('rooms','POST',{ mode:'host', listIds:['catalog-rock'], random:true, count:5 })).json();
+  assert.equal((await hosted.call(`rooms/${made.code}/themes`,'POST',{ owner:made.ownerToken, group:'mes-amis', listIds:['perso'], random:false })).status,200);
+  ownerAction(hosted.room.game,{ t:'start' },0);
+  ownerAction(hosted.room.game,{ t:'finish' },0);
+  await hosted.room.redraw();
+  assert.deepEqual(hosted.room.game.tracks.map((t) => t.title),['a','b','c']);
+  assert.equal(hosted.room.game.secretQueue,false);
+});

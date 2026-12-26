@@ -1,6 +1,7 @@
-import { Report, Round, SoundCheck, Gone, Invite, Leave, Offline, Podium, html, ranking, useEffect, useGameSounds, useRoom, useState, useYouTube } from './ui.js';
+import { Report, Round, Stepper, SoundCheck, Gone, Invite, Leave, Offline, Podium, html, ranking, useEffect, useGameSounds, useRoom, useState, useYouTube } from './ui.js';
 import { AddLinks } from './lists.js';
-import { Stepper, remember } from './home.js';
+import { remember } from './home.js';
+import { ChangeThemes } from './themes.js';
 import { ownerToken } from './store.js';
 import { formatTime } from './text.js';
 import { keepAwake } from './sound.js';
@@ -45,9 +46,10 @@ export function Host({ code }) {
         ${state.phase === 'lobby' && html`<${SoundCheck} />`}
         ${state.phase === 'lobby' && html`<${Invite} code=${code} />
           <button class="btn main wide" disabled=${!state.players.some((p) => p.online)} onClick=${() => send({ t: 'start' })}>${state.players.length ? 'Commencer la partie' : 'En attente des joueurs…'}</button>
+          <div class="controls"><${ChangeThemes} state=${state} send=${send} /></div>
           <${Settings} state=${state} send=${send} />`}
         ${state.phase === 'finished' && html`<section class="final"><${Podium} state=${state} /></section>
-          <div class="controls"><button class="btn" onClick=${() => send({ t: 'lobby' })}>Retour à la salle d’attente</button><button class="btn main" onClick=${() => send({ t: 'start' })}>Rejouer</button></div>
+          <div class="controls"><button class="btn" onClick=${() => send({ t: 'lobby' })}>Retour à la salle d’attente</button><${ChangeThemes} state=${state} send=${send} /><button class="btn main" onClick=${() => send({ t: 'start' })}>Rejouer</button></div>
           <${Leave} state=${state} end />`}
         ${state.phase === 'buzzed' && html`<${Judge} key=${state.last?.id} state=${state} send=${send} />`}
         </div>

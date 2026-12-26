@@ -434,12 +434,18 @@ input.edit.title { font-size: 1.5rem; font-weight: 800; font-stretch: 85%; }
 }
 .flag:enabled:hover { color: var(--ink); border-color: var(--action); }
 .flag:disabled { opacity: .6; }
-.report dialog, .skip dialog {
+.report dialog, .skip dialog, dialog.themes {
   color: var(--ink); background: var(--paper); border: 1px solid var(--line);
   padding: 1.3rem; width: min(92vw, 390px); border-radius: var(--r); text-align: left;
 }
 .report dialog[open], .skip dialog[open] { display: grid; gap: .7rem; }
-.report dialog::backdrop, .skip dialog::backdrop { background: #080713b8; }
+.report dialog::backdrop, .skip dialog::backdrop, .themes::backdrop { background: #080713b8; }
+
+/* Changer les catégories entre deux parties : seule la liste défile, le bouton reste sous la main. */
+dialog.themes { width: min(94vw, 620px); max-height: 92dvh; padding: 0; overflow-y: auto; font-size: 1rem; }
+.themes form { padding: 1.3rem 1.3rem 0; }
+.themes .picklist { max-height: none; }
+.themes footer { position: sticky; bottom: 0; display: grid; gap: .6rem; margin: 0 -1.3rem; padding: .8rem 1.3rem max(1rem, env(safe-area-inset-bottom)); background: var(--paper); border-top: 1px solid var(--line); }
 .report .sent, .reports-live { font-weight: 700; font-size: .95rem; }
 .reports-live { background: var(--action); color: var(--action-ink); padding: .4rem .7rem; border-radius: .7rem; }
 .issues { padding: .8rem 1rem; border-radius: var(--r); border: 1px solid var(--line); background: var(--card); }

@@ -92,7 +92,7 @@ const multiplier = (state) => currentRound(state)?.rule === 'double' ? 2 : 1;
 export const formatOf = (state) => state.mode !== 'auto' ? 'host'
   : (currentRound(state)?.answer || state.answer) === 'buzz' ? 'buzz' : 'free';
 
-export function createGame({ code, ownerToken, mode, answer, answerTime, sound, tracks, teams, points, duration, race, tolerance, plan, themes, themeIds, secretQueue }) {
+export function createGame({ code, ownerToken, mode, answer, answerTime, sound, tracks, teams, points, duration, race, tolerance, plan, themes, setup, secretQueue }) {
   const state = {
     code,
     ownerToken,
@@ -106,7 +106,8 @@ export function createGame({ code, ownerToken, mode, answer, answerTime, sound, 
     tolerance: ['strict', 'loose'].includes(tolerance) ? tolerance : 'normal',
     plan: plan || [],
     themes: (themes || []).map((name) => clean(name, 60)).filter(Boolean),
-    themeIds: themeIds || [],
+    themeIds: setup && !setup.rounds ? setup.ids : [],
+    setup: setup || null,
     secretQueue: !!secretQueue,
     phase: 'lobby',
     tracks: cleanTracks(tracks),
@@ -799,6 +800,8 @@ export function view(state, { role, owner = false, playerId = null }, online = [
     duration: state.clipDuration || state.duration,
     round: currentRound(state) ? { ...currentRound(state), number: state.plan.indexOf(currentRound(state)) + 1, total: state.plan.length } : null,
     plan: state.phase === 'lobby' ? state.plan : undefined,
+    // Entre deux parties, le créateur peut choisir d'autres catégories à partir des réglages actuels.
+    setup: owner && ['lobby', 'finished'].includes(state.phase) ? state.setup || undefined : undefined,
     // Hors soirée : les catégories choisies à la création, et celle du morceau en cours.
     themes: track?.added ? [] : state.themes || [],
     theme: track && !track.added ? state.themes?.[state.themeIds?.indexOf(state.sources?.[state.idx])] : undefined,
