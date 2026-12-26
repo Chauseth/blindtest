@@ -411,6 +411,7 @@ input.edit.title { font-size: 1.5rem; font-weight: 800; font-stretch: 85%; }
 .review { display: grid; gap: .5rem; overflow-wrap: anywhere; }
 .programme { display: grid; padding: .6rem .9rem; border-left: 4px solid var(--action); overflow-wrap: anywhere; }
 .programme small { font-weight: 700; color: var(--soft); }
+.programme.now b { font-size: 1.3em; font-weight: 800; line-height: 1.2; }
 .offline { color: #20181c; }
 @media (max-width: 520px) {
   .library-tools { grid-template-columns: minmax(0, 1fr); }

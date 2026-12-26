@@ -377,7 +377,9 @@ async function leaving() {
   await owner.shot('theme-salle');
   await owner.button('Lancer la partie à 2').click();
   await owner.locator('.buzzer:enabled').waitFor();
-  for (const page of [owner, rival, tv]) assert.match(await page.locator('.programme').textContent(), /4 catégories mélangées\s*Années 80, Années 90 et 2 autres/);
+  const shown = await Promise.all([owner, rival, tv].map((page) => page.locator('.programme').textContent()));
+  assert.match(shown[0], /^Catégorie\s*(Années 80|Années 90|Rock|Disco et dance des années 90)$/);
+  assert.ok(shown.every((text) => text === shown[0]), 'même catégorie sur tous les écrans');
   await Promise.all([owner.shot('theme-telephone'), rival.shot('theme-ordinateur'), tv.shot('theme-tele')]);
   await owner.button('Revenir à l’accueil').click();
   await owner.waitForURL(`${BASE}/`);

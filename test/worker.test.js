@@ -84,6 +84,27 @@ test('une partie retient le nom des thèmes choisis, sauf en soirée où chaque 
   assert.deepEqual(room.options.themes, []);
 });
 
+test('la catégorie du morceau en cours est annoncée à tous, aussi après un nouveau tirage', async () => {
+  const { call, room } = fixture();
+  await call('rooms','POST',{ mode:'auto', listIds:['catalog-rock','catalog-annees-80'], random:true, count:6 });
+  const g = room.game;
+  const theme = (role) => view(g,{ role }).theme;
+  assert.equal(theme('player'), undefined);
+  const names = new Map(catalog.map((l) => [l.name, l]));
+  for (let game = 0; game < 2; game++) {
+    ownerAction(g,{ t:'start' },0);
+    const seen = new Set();
+    for (let i = 0; i < 6; i++) {
+      assert.ok(names.get(theme('player')).tracks.some((t) => t.videoId === g.tracks[i].videoId));
+      assert.equal(theme('tv'), theme('player'));
+      seen.add(theme('player'));
+      ownerAction(g,{ t:'next' },0);
+    }
+    assert.deepEqual([...seen].sort(), ['Années 80','Rock']);
+    await room.redraw();
+  }
+});
+
 test('conflit de versions et déplacement entre deux listes personnelles', async () => {
   const { call } = fixture();
   const track = { videoId:'xxxxxxxxxxx', title:'Exemple', artist:'Artiste', titleAliases:'Test', start:4, end:14 };

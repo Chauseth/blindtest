@@ -294,10 +294,11 @@ export function Intro({ state, now }) {
 
 export const Upcoming = ({ state }) => state.upcoming && html`<p class="programme"><small>Ensuite, manche ${state.upcoming.number} · ${roundMode(state, state.upcoming)}</small><b>${state.upcoming.name}</b></p>`;
 
-/** Les thèmes de la partie : tous dans la salle d'attente, en abrégé pendant le jeu pour laisser la place au buzzer. */
+/** Les catégories de la partie dans la salle d'attente, puis celle du morceau en cours. Une partie plus ancienne ne la connaît pas : la liste reste, abrégée. */
 function Themes({ state }) {
-  const { themes = [], phase } = state;
+  const { themes = [], theme, phase } = state;
   if (!themes.length || phase === 'finished') return null;
+  if (theme) return html`<div class="programme now" role="status"><small>Catégorie</small><b>${theme}</b></div>`;
   const short = phase !== 'lobby' && themes.length > 3;
   return html`<div class="programme"><small>${themes.length > 1 ? `${themes.length} catégories mélangées` : 'Catégorie'}</small>
     <b>${short ? `${themes.slice(0, 2).join(', ')} et ${themes.length - 2} autres` : themes.join(', ')}</b></div>`;
@@ -308,7 +309,7 @@ export function Round({ state }) {
   if (!state.plan?.length && !r) return html`<${Themes} state=${state} />`;
   if (state.phase === 'lobby' && state.plan?.length) return html`<ol class="programme plan">${state.plan.map((x) => html`<li><b>${x.name}</b><small>${roundMode(state, x)}</small></li>`)}</ol>`;
   if (!r || state.phase === 'finished') return null;
-  return html`<div class="programme" role="status"><small>Manche ${r.number}/${r.total} · ${roundMode(state, r)}</small>
+  return html`<div class="programme now" role="status"><small>Manche ${r.number}/${r.total} · ${roundMode(state, r)}</small>
     <b>${r.name} · ${state.idx - r.start + 1}/${r.count}</b></div>`;
 }
 

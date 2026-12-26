@@ -131,7 +131,7 @@ async function createRoom(data, env) {
     const code = Array.from(crypto.getRandomValues(new Uint8Array(4)), (n) => LETTERS[n % LETTERS.length]).join('');
     const ownerToken = crypto.randomUUID();
     const room = env.ROOMS.get(env.ROOMS.idFromName(code));
-    if (await room.create({ ...data, group: key, secretQueue, plan: evening?.plan, themes, tracks, code, ownerToken }, pool)) return json({ code, ownerToken });
+    if (await room.create({ ...data, group: key, secretQueue, plan: evening?.plan, themes, themeIds: rounds ? [] : ids, tracks, code, ownerToken }, pool)) return json({ code, ownerToken });
   }
   return fail('Impossible de créer la partie, réessaie.', 503);
 }
