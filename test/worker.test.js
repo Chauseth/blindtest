@@ -46,7 +46,8 @@ test('catalogue sans fichier public, sans réponse, y compris les anciennes copi
   const themes = await (await call('catalog')).json();
   assert.equal(themes.length, 19);
   for (const [i, theme] of themes.entries()) {
-    assert.deepEqual(Object.keys(theme), ['id','name','count','ready']);
+    assert.deepEqual(Object.keys(theme), ['id','name','count','ready','levels']);
+    assert.equal(theme.levels.reduce((a, b) => a + b), theme.count);
     assert.equal(theme.count, new Set(catalog[i].tracks.map((t) => t.videoId)).size);
   }
   storage.put('list:base-rock', { ...catalog[6], id: 'base-rock', updated: 1 });
@@ -341,6 +342,50 @@ test('entre deux parties, le créateur change de catégories sans perdre les jou
   await change({ listIds:['catalog-rock','catalog-disco'], count:10 });
   assert.equal(g.tracks.length,10);
   assert.ok(!g.tracks.some((t) => first.includes(t.videoId)));
+});
+
+test('la difficulté trie le catalogue, pas les listes du groupe, à la création comme avant de rejouer', async () => {
+  const { call, room } = fixture();
+  const level = new Map(catalog.flatMap((l) => l.tracks.map((t) => [t.videoId, t.level])));
+  const levels = () => [...new Set(room.game.tracks.map((t) => level.get(t.videoId)))].sort();
+  const own = ['a','b','c'].map((c) => ({ videoId:c.repeat(11), title:c }));
+  await call(root + '/perso','PUT',{ name:'Perso', tracks:own });
+  const { code, ownerToken: owner } = await (await call('rooms','POST',{ mode:'auto', group:'mes-amis', listIds:['catalog-rock','perso'], random:true, count:60, difficulty:'easy' })).json();
+  const g = room.game;
+  assert.equal(g.tracks.filter((t) => level.get(t.videoId) === 1).length, 57);
+  assert.equal(g.tracks.filter((t) => !level.has(t.videoId)).length, 3);
+  assert.ok(g.tracks.every((t) => !('level' in t)));
+  assert.equal(view(g,{ role:'tv', owner:true }).setup.difficulty,'easy');
+
+  const change = (data) => call(`rooms/${code}/themes`,'POST',{ owner, random:true, count:100, listIds:['catalog-films-series'], ...data });
+  await change({ difficulty:'hard' });
+  assert.deepEqual(levels(),[2,3]);
+  await change({ difficulty:'normal' });
+  assert.deepEqual(levels(),[1,2]);
+  // « Rejouer » garde la difficulté choisie.
+  const socket = { readyState:1, deserializeAttachment: () => ({ role:'tv', owner:true }), send() {} };
+  ownerAction(g,{ t:'start' },0);
+  ownerAction(g,{ t:'finish' },0);
+  await room.webSocketMessage(socket,JSON.stringify({ t:'start' }));
+  assert.deepEqual(levels(),[1,2]);
+  ownerAction(g,{ t:'finish' },0);
+  // Une ancienne page n'envoie rien, une valeur inconnue ne casse rien : tout le catalogue.
+  for (const difficulty of [undefined,'constructor']) {
+    await change({ difficulty });
+    assert.deepEqual(levels(),[1,2,3]);
+  }
+});
+
+test('en soirée, chaque manche a sa difficulté', async () => {
+  const { call, room } = fixture();
+  await call('rooms','POST',{ mode:'auto', rounds:[
+    { id:'catalog-rock', count:30, difficulty:'easy' },{ id:'catalog-k-pop', count:30, difficulty:'hard' },{ id:'catalog-rock', count:30 },
+  ] });
+  const level = new Map(catalog.flatMap((l) => l.tracks.map((t) => [t.videoId, t.level])));
+  const levels = room.game.tracks.map((t) => level.get(t.videoId));
+  assert.ok(levels.slice(0,30).every((n) => n === 1));
+  assert.ok(levels.slice(30,60).every((n) => n > 1));
+  assert.deepEqual(room.game.plan.map((r) => r.difficulty),['easy','hard','all']);
 });
 
 test('une soirée change ses manches, et une liste jouée dans l’ordre le reste', async () => {

@@ -1,6 +1,6 @@
 import { Link, Logo, Stepper, go, html, songs, useEffect, useState } from './ui.js';
-import { formats, rules } from './catalog.js';
-import { ListSelect, PickList, RoundList, loadLists, playable } from './themes.js';
+import { difficulties, formats, rules } from './catalog.js';
+import { DifficultyChoice, ListSelect, PickList, RoundList, atLevel, difficultyOf, loadLists, playable } from './themes.js';
 import { api } from './net.js';
 import { groupCode, lastRoom, ownerToken, setOwnerToken } from './store.js';
 
@@ -64,6 +64,7 @@ export function Create() {
     ...(params.has('mode') ? { mode: params.get('mode') } : {}),
   }));
   const set = (patch) => setConfig((old) => ({ ...old, ...patch }));
+  const difficulty = difficultyOf(config);
   const { mode, answer, answerTime, sound, teams, count, title, artist, random, race, duration, tolerance, picked, rounds } = config;
   const [step, setStep] = useState(0);
   const [lists, setLists] = useState(null);
@@ -73,14 +74,15 @@ export function Create() {
   // Une soirée sans animateur choisit sa façon de jouer manche par manche.
   const buzzing = auto && (party ? rounds.some((r) => r.answer === 'buzz') : answer === 'buzz');
   const writing = auto && (party ? rounds.some((r) => r.answer !== 'buzz') : answer !== 'buzz');
-  const items = playable(lists, auto);
+  const items = party ? playable(lists, auto) : atLevel(playable(lists, auto), difficulty);
   const chosen = items.filter((l) => picked.includes(l.id));
   const total = chosen.reduce((n, l) => n + l.size, 0);
   const mix = auto || random || chosen.length > 1;
   const find = (id) => items.find((l) => l.id === id);
+  const sizeOf = (r) => atLevel(items, difficultyOf(r)).find((l) => l.id === r.id)?.size || 0;
   const selected = chosen[0] || items[0];
   const steps = ['Ambiance', party ? 'Manches' : 'Musiques', 'Règles', 'Résumé'];
-  const n = party ? rounds.reduce((sum, r) => sum + Math.min(r.count, find(r.id)?.size || 0), 0)
+  const n = party ? rounds.reduce((sum, r) => sum + Math.min(r.count, sizeOf(r)), 0)
     : quick ? Math.min(count, selected?.size || 0) : mix ? Math.min(count, total) : total;
   const minutes = Math.ceil(n * ((auto ? duration : 30) + 13) / 60);
   useEffect(() => {
@@ -107,7 +109,7 @@ export function Create() {
     try {
       const { code, ownerToken: token } = await api('rooms', {
         method: 'POST', body: { mode, answer: party ? 'free' : answer, answerTime, sound, group, listIds: quick ? [selected.id] : chosen.map((l) => l.id),
-          rounds: party ? rounds : undefined, random: mix || quick, count, race, teams, duration, tolerance, points: { title, artist } },
+          rounds: party ? rounds.map((r) => ({ ...r, difficulty: difficultyOf(r) })) : undefined, difficulty, random: mix || quick, count, race, teams, duration, tolerance, points: { title, artist } },
       });
       save();
       setOwnerToken(code, token);
@@ -123,6 +125,7 @@ export function Create() {
     <${Choice} name="sound" value="phones" current=${sound} set=${(sound) => set({ sound })} title="De chaque téléphone" text="Pour jouer à distance." />
   </div></fieldset>`;
   const timeChoice = html`<${Stepper} label="Temps pour répondre après un buzz" value=${answerTime} set=${(answerTime) => set({ answerTime })} min=${5} max=${30} step=${5} unit=" s" />`;
+  const difficultyChoice = html`<${DifficultyChoice} value=${difficulty} change=${(difficulty) => set({ difficulty })} own=${(quick ? [selected] : chosen).some((l) => l && !l.levels)} />`;
   const countChoice = html`<${Stepper} label="Morceaux par partie" value=${count} set=${(count) => set({ count })} min=${5} max=${100} step=${5} />`;
   return html`<main class="page narrow setup">
     <${Logo} />
@@ -135,7 +138,7 @@ export function Create() {
           ${['free', 'buzz'].map((id) => html`<${Choice} name="answer" value=${id} current=${answer} set=${(answer) => set({ answer })} title=${formats[id][0]} text=${formats[id][1]} />`)}
         </div></fieldset>
         <label>Thème<${ListSelect} label="Thème" items=${items} value=${selected?.id} change=${(id) => set({ picked: [id] })} /></label>
-        ${countChoice}${teamChoice}${audio}
+        ${difficultyChoice}${countChoice}${teamChoice}${audio}
       ` : step === 0 ? html`
         ${party && html`<p class="hint">Un thème par manche, un seul code et un classement cumulé.</p>`}
         ${favorite.mode && html`<button type="button" class="btn" onClick=${() => { setConfig(favorite); jump(1); }}>Charger ma configuration favorite</button>`}
@@ -149,6 +152,7 @@ export function Create() {
         <${RoundList} items=${items} rounds=${rounds} auto=${auto} change=${(rounds) => set({ rounds })} />
       ` : step === 1 ? html`
         ${!auto && html`<p class="hint">Tu peux aussi ajouter des liens pendant la partie.</p>`}
+        ${difficultyChoice}
         <${PickList} items=${items} picked=${picked} change=${(picked) => set({ picked })} />
         <${Link} to="/listes" class="textlink">Gérer mes listes<//>
         ${!auto && chosen.length === 1 && html`<label class="check"><input type="checkbox" checked=${random} onChange=${(e) => set({ random: e.target.checked })} /> Mélanger les morceaux</label>`}
@@ -169,7 +173,7 @@ export function Create() {
         </details>
       ` : html`<section class="round-card"><h2>Au programme</h2>
         <p>${!auto ? formats.host[0] : party ? 'Sans animateur' : formats[answer][0]}${buzzing ? ` (${answerTime} s pour répondre)` : ''} · ${teams ? teams + ' équipes' : 'Chacun pour soi'} · ${sound === 'main' ? 'Écran commun' : 'Téléphones'}</p>
-        ${party ? rounds.map((r, i) => html`<p>${i+1}. <b>${find(r.id)?.name}</b> · ${auto ? `${formats[r.answer === 'buzz' ? 'buzz' : 'free'][0]} · ` : ''}${rules[r.rule]} · ${songs(Math.min(r.count,find(r.id)?.size || 0))}</p>`) : html`<p>${chosen.map((l) => l.name).join(' • ') || 'Ajout en direct'}</p>`}
+        ${party ? rounds.map((r, i) => html`<p>${i+1}. <b>${find(r.id)?.name}</b> · ${auto ? `${formats[r.answer === 'buzz' ? 'buzz' : 'free'][0]} · ` : ''}${rules[r.rule]} · ${find(r.id)?.levels ? `${difficulties[difficultyOf(r)][0]} · ` : ''}${songs(Math.min(r.count, sizeOf(r)))}</p>`) : html`<p>${chosen.map((l) => l.name).join(' • ') || 'Ajout en direct'}</p>${chosen.some((l) => l.levels) && html`<p>Difficulté : ${difficulties[difficulty][0].toLowerCase()}</p>`}`}
         <button type="button" class="btn" onClick=${() => save(':fav') && setFavorite(config)}>${favorite === config ? 'Favori enregistré' : 'Enregistrer comme favori'}</button>
       </section>`}
       ${(quick || step > 0) && n > 0 && html`<p class="hint">Jusqu’à ${songs(n)} · environ ${minutes} min</p>`}

@@ -451,6 +451,12 @@ async function rematch() {
   const owner = await phone('revanche');
   await owner.goto(`${BASE}/creer?format=quick`);
   await owner.getByLabel('Thème').selectOption('catalog-rock');
+  const size = () => owner.getByLabel('Thème').evaluate((el) => Number(el.selectedOptions[0].textContent.split(' · ')[1]));
+  const normal = await size();
+  assert.equal(await owner.button('Normal').getAttribute('aria-pressed'), 'true');
+  await owner.button('Facile').tap();
+  assert.ok(await size() < normal, 'moins de morceaux en facile');
+  await owner.shot('difficulte-rapide');
   await owner.getByText('De chaque téléphone').click();
   await owner.button('Créer la partie').click();
   await owner.getByLabel('Ton pseudo').fill('Max');
@@ -471,6 +477,8 @@ async function rematch() {
   const again = owner.button('Rejouer avec ce choix');
   await owner.getByLabel(/^K-pop/).waitFor();
   assert.ok(await again.isDisabled());
+  assert.equal(await owner.button('Facile').getAttribute('aria-pressed'), 'true', 'la difficulté est gardée');
+  await owner.button('Difficile').tap();
   await owner.getByLabel(/^K-pop/).check();
   if (SHOTS) await owner.screenshot({ path: `${SHOTS}/revanche-choix.png` });
   const wide = await owner.evaluate(() => document.querySelector('dialog').scrollWidth - document.querySelector('dialog').clientWidth);
@@ -509,6 +517,7 @@ async function evening() {
   await host.button('Changer les manches').click();
   await host.getByLabel('Thème de la manche 1').selectOption('catalog-k-pop');
   assert.equal(await host.getByLabel('Thème de la manche 2').inputValue(), 'catalog-disco');
+  await host.getByLabel('Difficulté de la manche 1').selectOption('easy');
   if (SHOTS) await host.screenshot({ path: `${SHOTS}/revanche-soiree.png` });
   await host.button('Rejouer avec ce choix').click();
   await friend.locator('.programme').filter({ hasText: 'K-pop · 1/2' }).waitFor();

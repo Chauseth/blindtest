@@ -23,7 +23,9 @@ export function catalogue(base) {
 }
 
 export const catalog = catalogue(base).map((l) => ({ ...l, id: 'catalog-' + l.id }));
-export const summary = catalog.map(({ id, name, tracks }) => ({ id, name, count: tracks.length, ready: tracks.length }));
+// « levels » compte les morceaux de niveau 1 (incontournable), 2 (connu) et 3 (pointu), sans rien dévoiler d'autre.
+export const summary = catalog.map(({ id, name, tracks }) => ({ id, name, count: tracks.length, ready: tracks.length,
+  levels: [1, 2, 3].map((n) => tracks.filter((t) => t.level === n).length) }));
 
 // Même référence pour un extrait présent dans plusieurs thèmes. Une correction
 // du minutage ou de la vidéo démarre une nouvelle série de compteurs.
