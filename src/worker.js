@@ -2,7 +2,7 @@ import { DurableObject } from 'cloudflare:workers';
 import { away, back, clean, cleanTracks, createGame, draw, drawRounds, suspend, int, join, mayControl, nextDeadline, ownerAction, playerAction, reportTrack, settleSkip, settleStart, soundNews, tick, view } from './game.js';
 
 import { catalog, summary, clipRef } from './catalog.js';
-import { isBase } from '../public/js/catalog.js';
+import { difficulties, isBase, suits } from '../public/js/catalog.js';
 
 /** Avant la première partie ou entre deux parties. */
 const between = (game) => ['lobby', 'finished'].includes(game.phase);
@@ -112,8 +112,10 @@ async function gather(data, env) {
   const sources = new Map(found.map((l) => [l.id, l]));
   if (ids.some((id) => !sources.has(id))) return refuse('Une liste a disparu. Recharge la page.', 404);
   const secretQueue = ids.some((id) => isBase({ id }));
-  const lists = (rounds ? asked : ids).map((id) => sources.get(id).tracks
-    .filter((t) => data.mode !== 'auto' || t.title || t.artist)
+  // Une page ouverte avant l'arrivée des difficultés n'en envoie pas : elle garde tout le catalogue.
+  const level = (choice) => (Object.hasOwn(difficulties, choice?.difficulty ?? '') ? choice.difficulty : 'all');
+  const lists = (rounds ? asked : ids).map((id, i) => sources.get(id).tracks
+    .filter((t) => (data.mode !== 'auto' || t.title || t.artist) && suits(t, level(rounds ? rounds[i] : data)))
     .map((t) => ({ ...t, sourceId: id })));
   if (data.mode === 'auto' && !lists.some((l) => l.length)) return refuse('Choisis une liste avec des réponses.');
   const count = int(data.count, 1, 300, 300);
@@ -124,6 +126,7 @@ async function gather(data, env) {
     return {
       name: sources.get(r.id).name, count: int(r.count, 1, 30, 5),
       rule: allowed.includes(r.rule) ? r.rule : 'classic',
+      difficulty: level(r),
       ...(data.mode === 'auto' ? { answer: buzz ? 'buzz' : 'free' } : {}),
     };
   });
@@ -131,7 +134,7 @@ async function gather(data, env) {
     group: key,
     secretQueue,
     themes: rounds ? [] : ids.map((id) => sources.get(id).name),
-    setup: { ids: rounds ? asked : ids, count, random: !!data.random || !!rounds, rounds: config || null },
+    setup: { ids: rounds ? asked : ids, count, random: !!data.random || !!rounds, rounds: config || null, ...(rounds ? {} : { difficulty: level(data) }) },
     lists,
   };
 }

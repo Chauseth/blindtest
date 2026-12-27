@@ -23,6 +23,10 @@ Les variantes de réponse sont séparées par un point-virgule dans l’éditeur
 
 Les parties sont conservées pendant 24 heures après la dernière activité. Si tous les joueurs se déconnectent, le créateur peut reprendre au retour. Raccourcis de l’animateur : espace pour lecture ou pause, flèche droite pour le morceau suivant.
 
+## Difficulté
+
+Chaque morceau du catalogue a un niveau (`level` dans `src/listes-de-base.json`), estimé pour un groupe d’amis français : 1 incontournable, 2 connu, 3 pointu. Pour une catégorie de passionnés comme la K-pop, le niveau vise quelqu’un qui aime ce style. **Facile** ne garde que le niveau 1, **Normal** (par défaut) les niveaux 1 et 2, **Difficile** les niveaux 2 et 3, **Tout** ne trie rien. Le choix se fait à la création, et au moment de changer les catégories. En soirée, chaque manche a sa difficulté. Les listes du groupe ne sont pas classées et sont jouées en entier. Tout nouveau morceau du catalogue doit avoir un niveau.
+
 ## Buzzer automatique
 
 Le joueur qui a buzzé a 15 secondes pour répondre (réglable de 5 à 30), avec une seule proposition par buzz. Ce temps n’est jamais pris sur l’extrait. Barème par défaut : 1 point pour le titre, 1 pour l’artiste, 3 pour les deux ensemble. Si une moitié seulement est trouvée, la musique reprend pour l’autre.

@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { COUNTDOWN, REVEAL, drawRounds, suspend, cleanTracks, createGame, draw, join, mayControl, ownerAction, playerAction, settleSkip, tick, view } from '../src/game.js';
 import { catalogue } from '../src/catalog.js';
+import { difficulties, suits } from '../public/js/catalog.js';
 import { formatTime, guessTrack, matchAnswer, parseLinks, parseTime } from '../public/js/text.js';
 
 const TRACKS = [
@@ -256,7 +257,8 @@ test('listes toutes prêtes : chaque morceau est valide, unique, et sa réponse 
     // Une partie se limite à 300 morceaux, pas une catégorie du catalogue : on nettoie donc un par un.
     assert.equal(list.tracks.flatMap((t) => cleanTracks([t])).length, list.tracks.length);
     for (const t of list.tracks) {
-      const { revision, themes, ...track } = t;
+      const { revision, themes, level, ...track } = t;
+      assert.ok([1, 2, 3].includes(level), `sans difficulté : ${list.id} ${t.videoId}`);
       if (themes) for (const id of themes) assert.ok(themeIds.has(id), `thème inconnu : ${id}`);
       if (revision !== undefined) assert.ok(Number.isInteger(revision) && revision > 0);
       assert.deepEqual(cleanTracks([track])[0], track);
@@ -274,6 +276,8 @@ test('catalogue : chaque thème est bien fourni et sans doublon', async () => {
   for (const list of catalog) {
     assert.ok(list.tracks.length >= 200, `${list.name} : ${list.tracks.length}`);
     assert.ok(list.tracks.length <= 700, list.name);
+    // De quoi enchaîner plusieurs parties sans répétition, même dans les choix les plus étroits.
+    for (const id of Object.keys(difficulties)) assert.ok(list.tracks.filter((t) => suits(t, id)).length >= 45, `${list.name}, ${id}`);
     assert.equal(new Set(list.tracks.map((t) => t.videoId)).size, list.tracks.length, list.name);
   }
 });
