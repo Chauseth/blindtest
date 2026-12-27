@@ -16,12 +16,12 @@ export function loadApi() {
 
 const PLAYING = 1; const PAUSED = 2; const BUFFERING = 3; const ENDED = 0;
 // Quand chacun écoute sur son appareil : écart toléré avec l'horloge commune (en secondes),
-// et nombre de recalages par départ, pour ne pas hacher la musique sur un réseau instable.
+// et nombre de recalages rapprochés par départ, pour ne pas hacher la musique sur un réseau instable.
 const TOLERANCE = 0.3;
 const MAX_FIXES = 3;
 
 export class Player {
-  /** callbacks : onBlocked(bool), onBroken(videoId), onOffline() */
+  /** callbacks : onBlocked(bool), onBroken(videoId), onOffline(), onPrepared(), onSound({ at, start, drift }) */
   constructor(parent, { now = Date.now, volume = 80, ...callbacks } = {}) {
     this.now = now;
     this.volume = volume;
@@ -52,9 +52,14 @@ export class Player {
               this.setBlocked(false);
               this.playingSince = Date.now();
               if (!this.shouldPlay()) this.yt.pauseVideo();
+              else if (!this.muted) this.hear();
               clearTimeout(this.checker);
               this.checker = setTimeout(() => this.apply(), 700);
-            } else if (data === PAUSED) this.apply();
+            } else if (data === PAUSED) {
+              // Une pause demandée juste avant le départ peut arriver juste après : rien n'a encore été entendu.
+              if (this.shouldPlay() && !this.told) this.heard = null;
+              this.apply();
+            }
           },
           onError: () => this.loaded && this.cb.onBroken?.(this.loaded),
           onAutoplayBlocked: () => this.shouldPlay() && this.setBlocked(true),
@@ -100,14 +105,39 @@ export class Player {
   /**
    * want : { videoId, pos, at, together } où « at » est l'heure serveur de départ, ou null si en pause,
    * et « together » indique que plusieurs appareils jouent la même musique et doivent rester calés.
+   * « delay » est le retard du casque ou de l'enceinte (en ms) : tout est joué d'autant plus tôt.
    */
-  sync(want) { this.want = want; this.fixes = 0; this.landing = false; this.apply(); }
+  sync(want) {
+    const old = this.want;
+    const same = !!old && !!want && old.at === want.at && old.videoId === want.videoId;
+    // La musique s'arrête avant la première mesure : on dit au moins si le son était parti.
+    if (!same && old?.together && old.at !== null && this.now() >= old.at && !this.told) this.tell(old.at, null);
+    this.want = want;
+    this.fixes = 0;
+    this.landing = false;
+    this.prepared = false;
+    if (!same) { this.heard = null; this.told = null; }
+    this.apply();
+  }
 
-  shouldPlay() { return !!this.want && this.want.at !== null && this.now() >= this.want.at; }
+  /** L'heure commune, avancée du retard du casque. */
+  clock() { return this.now() + (this.want?.delay || 0); }
+
+  shouldPlay() { return !!this.want && this.want.at !== null && this.clock() >= this.want.at; }
+
+  /** Premier son de ce départ : retard sur l'heure prévue, en ms. */
+  hear() { this.heard ??= Math.max(0, Math.round(this.clock() - this.want.at)); }
+
+  /** Transmet la mesure, sans répéter un écart qui n'a presque pas bougé. */
+  tell(at, drift) {
+    if (this.told && drift !== null && this.told.drift !== null && Math.abs(this.told.drift - drift) < 50) return;
+    this.told = { at, start: this.heard ?? null, drift };
+    this.cb.onSound?.(this.told);
+  }
 
   target() {
     const { pos, at } = this.want;
-    return pos + (at === null ? 0 : Math.max(0, this.now() - at) / 1000);
+    return pos + (at === null ? 0 : Math.max(0, this.clock() - at) / 1000);
   }
 
   time() { return this.ready && this.loaded ? this.yt.getCurrentTime?.() || 0 : 0; }
@@ -137,7 +167,7 @@ export class Player {
         const duration = yt.getDuration() || Infinity;
         const target = this.target();
         if (state === ENDED || target > duration - 1) return;
-        if (state === PLAYING) this.follow(yt.getCurrentTime() - target);
+        if (state === PLAYING) { this.hear(); this.follow(yt.getCurrentTime() - target); }
         else if (!this.asked) {
           this.asked = Date.now();
           // Déjà prête au bon endroit : un saut inutile ferait perdre du temps.
@@ -148,17 +178,21 @@ export class Player {
       } else {
         // Pendant le chargement on laisse venir la première image : la pause suivra, et le son est coupé.
         if (state === PLAYING) yt.pauseVideo();
-        if (state === PAUSED && Math.abs(yt.getCurrentTime() - this.target()) > 0.1 && Date.now() - this.lastSeek > 800) this.seek(this.target());
+        if (state === PAUSED) {
+          const placed = Math.abs(yt.getCurrentTime() - this.target()) <= 0.1;
+          if (placed && !this.prepared && want.together) { this.prepared = true; this.cb.onPrepared?.(); }
+          if (!placed && Date.now() - this.lastSeek > 800) this.seek(this.target());
+        }
       }
       if (!playing || state === PLAYING) { this.asked = 0; if (!playing) this.setBlocked(false); }
     }
-    if (want.at !== null && !playing) this.starter = setTimeout(() => this.apply(), Math.min(1000, Math.max(0, want.at - this.now())));
+    if (want.at !== null && !playing) this.starter = setTimeout(() => this.apply(), Math.min(1000, Math.max(0, want.at - this.clock())));
   }
 
   /** Rattrape l'écart avec l'horloge commune (négatif : cet appareil est en retard). */
   follow(drift) {
     const now = Date.now();
-    if (!this.want.together || this.fixes >= MAX_FIXES) {
+    if (!this.want.together) {
       if (Math.abs(drift) > 1.5 && now - this.lastSeek > 4000) this.seek(this.target());
       return;
     }
@@ -168,7 +202,9 @@ export class Player {
       this.landing = false;
       this.lag = Math.min(2, Math.max(0, this.lag - drift));
     }
-    if (Math.abs(drift) <= TOLERANCE) return;
+    this.tell(this.want.at, Math.round(drift * 1000));
+    // Au-delà de quelques recalages on espace, mais personne ne reste en retard jusqu'à la fin.
+    if (Math.abs(drift) <= TOLERANCE || (this.fixes >= MAX_FIXES && now - this.lastSeek < 8000)) return;
     this.fixes++;
     this.landing = true;
     this.seek(this.target() + this.lag);

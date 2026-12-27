@@ -2,7 +2,8 @@ import { Report, Round, Stepper, SoundCheck, Gone, Invite, Leave, Offline, Podiu
 import { AddLinks } from './lists.js';
 import { remember } from './home.js';
 import { ChangeThemes } from './themes.js';
-import { ownerToken } from './store.js';
+import { ownerToken, soundDelay } from './store.js';
+import { HeadsetTest, MySound, SoundProof } from './synchro.js';
 import { formatTime } from './text.js';
 import { keepAwake } from './sound.js';
 
@@ -10,7 +11,8 @@ export function Host({ code }) {
   const room = useRoom(code, { role: 'host', owner: ownerToken(code) });
   const { state, send, now, online, gone, error } = room;
   const [volume, setVolume] = useState(80);
-  const yt = useYouTube(state, now, { volume });
+  const [delay, setDelay] = useState(soundDelay());
+  const yt = useYouTube(state, now, { volume, delay, send });
   useGameSounds(state?.last);
   useEffect(keepAwake, []);
   useEffect(() => { remember(code, `/animer/${code}`); }, []);
@@ -43,7 +45,7 @@ export function Host({ code }) {
       <main class="stage">
         <div class="slot">
         <${Round} state=${state} />
-        ${state.phase === 'lobby' && html`<${SoundCheck} />`}
+        ${state.phase === 'lobby' && html`<${SoundCheck} />${state.sound === 'phones' && html`<${HeadsetTest} delay=${delay} setDelay=${setDelay} />`}`}
         ${state.phase === 'lobby' && html`<${Invite} code=${code} />
           <button class="btn main wide" disabled=${!state.players.some((p) => p.online)} onClick=${() => send({ t: 'start' })}>${state.players.length ? 'Commencer la partie' : 'En attente des joueurs…'}</button>
           <div class="controls"><${ChangeThemes} state=${state} send=${send} /></div>
@@ -54,6 +56,9 @@ export function Host({ code }) {
         ${state.phase === 'buzzed' && html`<${Judge} key=${state.last?.id} state=${state} send=${send} />`}
         </div>
         <${Deck} state=${state} send=${send} now=${now} yt=${yt} volume=${volume} setVolume=${setVolume} live=${live} />
+        ${live && state.sound === 'phones' && html`${state.waiting?.length > 0 && html`<p class="wait" role="status">Le son n’est pas encore chargé chez ${state.waiting.join(', ')}. Attends un instant pour partir tous ensemble.</p>`}
+          <${MySound} state=${state} yt=${yt} now=${now} />
+          ${['buzzed', 'reveal'].includes(state.phase) && html`<${SoundProof} state=${state} me="host"><${HeadsetTest} delay=${delay} setDelay=${setDelay} /><//>`}`}
         ${live && html`<${Queue} state=${state} send=${send} />`}
       </main>
       <aside><${Teams} state=${state} send=${send} /></aside>

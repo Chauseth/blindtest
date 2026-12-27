@@ -13,6 +13,11 @@ export const REVEAL = 9000;
 export const RESUME = 2000;
 export const BLOCK = 5000;
 export const AWAY = 5000;
+// Musique sur chaque appareil : avance laissée à un départ pour qu'il soit partout reçu à temps,
+// moment où l'on vérifie que tout le monde a chargé l'extrait, et attente maximale des retardataires.
+export const LEAD = 500;
+export const GATE = 800;
+export const PATIENCE = 5000;
 const MAX_PLAYERS = 40;
 const MAX_TRACKS = 300;
 
@@ -150,7 +155,11 @@ function note(state, kind, data = {}) {
 
 const position = (state, now) => state.play.pos + (state.play.at === null ? 0 : Math.max(0, now - state.play.at) / 1000);
 
+/** Heure d'un départ immédiat : un peu plus tard quand le signal doit d'abord atteindre tous les appareils. */
+const soon = (state, now) => now + (state.sound === 'phones' ? LEAD : 0);
+
 function pause(state, now) {
+  release(state);
   state.play = { pos: position(state, now), at: null };
 }
 
@@ -309,20 +318,108 @@ function goTo(state, idx, now) {
   const round = currentRound(state);
   if (round) state.race = round.rule === 'race';
   state.broken = [];
+  state.ready = [];
+  state.starts = [];
   state.left = null;
+  release(state);
   const { start: pos, end } = state.tracks[idx];
   state.clipDuration = Math.min(round?.rule === 'sprint' ? 10 : state.duration, end ? end - pos : Infinity);
   if (state.mode === 'auto') {
     state.phase = 'playing';
     state.play = { pos, at: now + COUNTDOWN };
     state.endsAt = now + COUNTDOWN + state.clipDuration * 1000;
+    state.gate = state.sound === 'phones';
   } else {
     state.phase = 'ready';
     state.play = { pos, at: null };
   }
 }
 
+function release(state) { state.gate = false; state.waiting = false; }
+
+/** Joueurs connectés dont l'appareil n'a pas encore chargé l'extrait. On n'attend plus celui qui a déjà fait patienter tout le monde. */
+const unready = (state, online) => Object.values(state.players)
+  .filter((p) => online.includes(p.id) && canPlay(state, p) && !p.slow && !state.ready?.includes(p.id));
+
+function moveStart(state, at) {
+  state.endsAt += at - state.play.at;
+  state.play.at = at;
+}
+
+/** Juste avant le départ : si le son manque encore quelque part, tout le monde attend un peu. */
+function checkStart(state, now, online) {
+  if (!state.gate || state.phase !== 'playing' || now < state.play.at - GATE) return false;
+  const late = unready(state, online);
+  // Alarme en retard : la musique est déjà partie, il est trop tard pour attendre.
+  if (late.length && !state.waiting && now < state.play.at) {
+    state.waiting = true;
+    moveStart(state, state.play.at + PATIENCE);
+    return true;
+  }
+  for (const p of late) p.slow = true;
+  release(state);
+  return true;
+}
+
+/** Le dernier appareil attendu est prêt, ou parti : la musique démarre partout. */
+export function settleStart(state, now, online) {
+  if (!state.waiting || unready(state, online).length) return false;
+  if (state.play.at > now + GATE + 200) moveStart(state, now + GATE + 200);
+  release(state);
+  return true;
+}
+
+/** Le départ en cours et ce que chaque appareil en dit. Sert de preuve, jamais à compter les points. */
+function currentStart(state) {
+  const starts = (state.starts ||= []);
+  let start = starts.find((x) => x.at === state.play.at);
+  if (!start && state.phase === 'playing' && state.play.at !== null) {
+    start = { at: state.play.at, by: {} };
+    starts.push(start);
+    if (starts.length > 6) starts.splice(1, 1);
+  }
+  return start;
+}
+
+const measure = (v, max) => (typeof v === 'number' && Number.isFinite(v) ? Math.round(Math.min(max, Math.max(-max, v))) : null);
+
+/**
+ * Nouvelles d'un appareil : extrait chargé (« ready »), ou son réellement parti (« heard »).
+ * `start` est le retard du premier son sur l'heure prévue, `drift` l'écart mesuré ensuite (en ms, négatif : en retard).
+ */
+export function soundNews(state, key, msg) {
+  if (state.sound !== 'phones' || (key !== 'host' && !state.players[key])) return false;
+  if (msg.t === 'ready') {
+    if (msg.idx !== state.idx || key === 'host' || !state.ready || state.ready.includes(key)) return false;
+    state.ready.push(key);
+    delete state.players[key].slow;
+    return true;
+  }
+  const start = msg.at === state.play.at ? currentStart(state) : state.starts?.find((x) => x.at === msg.at);
+  if (!start) return false;
+  const old = start.by[key];
+  const first = measure(msg.start, 600000);
+  start.by[key] = {
+    // Une page rechargée en plein extrait ne doit pas effacer un départ réussi.
+    start: old?.start == null ? first : first === null ? old.start : Math.min(old.start, first),
+    drift: measure(msg.drift, 60000) ?? old?.drift ?? null,
+  };
+  return true;
+}
+
+/** Ce que tout le monde peut voir : qui a entendu quoi, et quand. */
+function showStarts(state, online) {
+  const names = Object.values(state.players).filter((p) => canPlay(state, p));
+  return (state.starts || []).map(({ at, by, buzz }, i) => ({
+    at, again: i > 0, buzz,
+    rows: [...(state.mode === 'host' ? [{ id: 'host', name: 'Animateur' }] : []), ...names]
+      .filter((p) => by[p.id] || p.id === 'host' || online.includes(p.id))
+      .map((p) => ({ id: p.id, name: p.name, ...(by[p.id] || { missing: true }) })),
+  }));
+}
+
 function reveal(state, now) {
+  release(state);
   state.phase = 'reveal';
   state.buzz = null;
   if (state.blockedUntil) unblock(state);
@@ -334,6 +431,7 @@ function reveal(state, now) {
 }
 
 function finish(state) {
+  release(state);
   state.phase = 'finished';
   state.left = null;
   unblock(state);
@@ -344,7 +442,7 @@ function finish(state) {
 
 /** Échéance à venir en mode sans animateur. */
 export const nextDeadline = (state) => {
-  const times = [state.endsAt, state.blockedUntil].filter((t) => t != null);
+  const times = [state.endsAt, state.blockedUntil, state.gate ? state.play.at - GATE : null].filter((t) => t != null);
   return times.length ? Math.min(...times) : null;
 };
 
@@ -367,7 +465,8 @@ export function suspend(state, now) {
 export function tick(state, now, online = Object.keys(state.players)) {
   const freed = state.blockedUntil != null && now >= state.blockedUntil;
   if (freed) unblock(state);
-  if (state.endsAt === null || now < state.endsAt) return freed;
+  const checked = checkStart(state, now, online);
+  if (state.endsAt === null || now < state.endsAt) return freed || checked;
   if (state.phase === 'buzzed' && formatOf(state) === 'buzz') miss(state, 'timeout', now, online);
   else if (state.phase === 'playing') reveal(state, now);
   else if (state.phase === 'reveal') goTo(state, state.idx + 1, now);
@@ -488,6 +587,8 @@ export function playerAction(state, player, msg, now, online = []) {
       const unit = unitOf(state, player);
       if (state.blocked === unit && !(state.blockedUntil && now >= state.blockedUntil)) return false;
       const left = state.endsAt - now;
+      const start = state.sound === 'phones' && currentStart(state);
+      if (start) start.buzz = { playerId: player.id, name: player.name, after: now - start.at };
       pause(state, now);
       state.endsAt = null;
       state.phase = 'buzzed';
@@ -612,14 +713,14 @@ export function ownerAction(state, msg, now, online = []) {
       }
       if (auto) {
         if (state.left === null || state.phase !== 'playing') return false;
-        state.play.at = now;
-        state.endsAt = now + state.left;
+        state.play.at = soon(state, now);
+        state.endsAt = state.play.at + state.left;
         state.left = null;
         return true;
       }
       if (!state.tracks[state.idx] || !['ready', 'playing', 'reveal'].includes(state.phase)) return false;
       if (state.phase === 'ready') state.phase = 'playing';
-      if (state.play.at === null && !(state.phase === 'reveal' && state.tracks[state.idx]?.end)) state.play.at = now;
+      if (state.play.at === null && !(state.phase === 'reveal' && state.tracks[state.idx]?.end)) state.play.at = soon(state, now);
       scheduleClip(state);
       return true;
     case 'pause':
@@ -641,7 +742,7 @@ export function ownerAction(state, msg, now, online = []) {
       return true;
     case 'seek':
       if (auto || !state.tracks[state.idx]) return false;
-      state.play = { pos: Math.max(0, Number(msg.pos) || 0), at: state.play.at === null ? null : now };
+      state.play = { pos: Math.max(0, Number(msg.pos) || 0), at: state.play.at === null ? null : soon(state, now) };
       scheduleClip(state);
       return true;
     case 'next':
@@ -681,7 +782,7 @@ export function ownerAction(state, msg, now, online = []) {
         note(state, 'wrong', { name, playerId: buzzer.id });
       }
       state.buzz = null;
-      state.play.at = now;
+      state.play.at = soon(state, now);
       state.phase = 'playing';
       scheduleClip(state);
       const track = state.tracks[state.idx];
@@ -692,7 +793,7 @@ export function ownerAction(state, msg, now, online = []) {
       if (auto || state.phase !== 'buzzed') return false;
       state.buzz = null;
       state.phase = 'playing';
-      state.play.at = now;
+      state.play.at = soon(state, now);
       scheduleClip(state);
       return true;
     case 'score': {
@@ -709,7 +810,7 @@ export function ownerAction(state, msg, now, online = []) {
     case 'kick':
       if (!player) return false;
       if (auto && state.buzz?.playerId === player.id) resume(state, now);
-      else if (state.buzz?.playerId === player.id) { state.buzz = null; state.phase = 'playing'; state.play.at = now; scheduleClip(state); }
+      else if (state.buzz?.playerId === player.id) { state.buzz = null; state.phase = 'playing'; state.play.at = soon(state, now); scheduleClip(state); }
       delete state.players[player.id];
       return true;
     case 'addTeam':
@@ -813,7 +914,10 @@ export function view(state, { role, owner = false, playerId = null }, online = [
     idx: state.idx,
     total: state.tracks.length,
     play: hears && track && state.phase !== 'finished' ? { ...state.play, videoId: track.videoId } : null,
-    startsAt: state.mode === 'auto' && state.phase === 'playing' ? state.play.at : null,
+    // Musique sur chaque appareil : qui n'a pas encore chargé l'extrait, et la preuve de ce que chacun a entendu.
+    waiting: state.waiting || (host && state.phase === 'ready' && state.sound === 'phones') ? unready(state, online).map((p) => p.name) : undefined,
+    starts: state.sound === 'phones' && ['buzzed', 'reveal'].includes(state.phase) ? showStarts(state, online) : undefined,
+    startsAt: state.phase === 'playing' ? state.play.at : null,
     endsAt: state.endsAt,
     paused: state.left !== null || (state.phase === 'playing' && state.play.at === null)
       || (state.mode === 'auto' && revealed && state.endsAt === null),

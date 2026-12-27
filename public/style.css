@@ -434,12 +434,12 @@ input.edit.title { font-size: 1.5rem; font-weight: 800; font-stretch: 85%; }
 }
 .flag:enabled:hover { color: var(--ink); border-color: var(--action); }
 .flag:disabled { opacity: .6; }
-.report dialog, .skip dialog, dialog.themes {
+.report dialog, .skip dialog, .headset dialog, dialog.themes {
   color: var(--ink); background: var(--paper); border: 1px solid var(--line);
   padding: 1.3rem; width: min(92vw, 390px); border-radius: var(--r); text-align: left;
 }
-.report dialog[open], .skip dialog[open] { display: grid; gap: .7rem; }
-.report dialog::backdrop, .skip dialog::backdrop, .themes::backdrop { background: #080713b8; }
+.report dialog[open], .skip dialog[open], .headset dialog[open] { display: grid; gap: .7rem; }
+.report dialog::backdrop, .skip dialog::backdrop, .headset dialog::backdrop, .themes::backdrop { background: #080713b8; }
 
 /* Changer les catégories entre deux parties : seule la liste défile, le bouton reste sous la main. */
 dialog.themes { width: min(94vw, 620px); max-height: 92dvh; padding: 0; overflow-y: auto; font-size: 1rem; }
@@ -620,3 +620,23 @@ button.part { min-height: 44px; }
   #app .tv { padding-top: 1rem; padding-bottom: 3.5rem; }
   .tv > main { padding-top: .75rem; }
 }
+
+/* Preuve de la synchro du son, et test du casque */
+.my-sound, .proof summary { font-size: .95rem; font-weight: 600; }
+.my-sound { color: var(--soft); text-align: center; font-variant-numeric: tabular-nums; }
+.my-sound i, .proof summary i { display: inline-block; width: .7em; height: .7em; margin-right: .5em; border-radius: 50%; background: var(--line); flex: none; }
+.my-sound.ok i, .proof summary i.ok { background: #2fae66; }
+.my-sound.late i, .proof summary i.late { background: #ff8a3d; }
+.my-sound.late { color: var(--ink); }
+.proof { width: 100%; border: 1px solid var(--line); border-radius: var(--r); background: var(--card); padding: 0 .9rem; overflow-wrap: anywhere; }
+.proof summary { display: flex; align-items: center; min-height: 48px; padding: .6rem 0; cursor: pointer; }
+.proof[open] { padding-bottom: .9rem; }
+.proof section { display: grid; gap: .4rem; padding: .7rem 0; border-top: 1px solid var(--line); }
+.proof h3 { margin: 0; font-size: 1rem; }
+.proof li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 1rem; padding: .3rem 0; font-variant-numeric: tabular-nums; }
+.proof li span { color: var(--soft); }
+.proof .headset { margin-top: .7rem; }
+.headset .stepper { justify-content: center; }
+.headset output { min-width: 5.5rem; text-align: center; }
+.flash { height: 110px; border-radius: var(--r); border: 1px solid var(--line); background: var(--card); }
+.flash.on { background: var(--action); }

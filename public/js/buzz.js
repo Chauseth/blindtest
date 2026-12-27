@@ -1,5 +1,5 @@
 // Écrans du buzzer automatique : buzzer, réponse à la voix ou au clavier, résultats.
-import { html, useEffect, useNow, useRef, useState } from './ui.js';
+import { html, useEffect, useNow, useRef, useState, waitingFor } from './ui.js';
 import { Dictation, MIC, Mic, installModel, micStatus, modelState, runsLocally, speechError, speechSupported } from './speech.js';
 import { SEGMENTS, clipAt, litSegments, urgency } from './clip.js';
 import { answerWith, micChoice, voiceLang } from './store.js';
@@ -120,8 +120,9 @@ export function BuzzGame({ state, send, now, online }) {
   if (buzz) return html`<${Targets} state=${state} /><${Answering} state=${state} now=${now} me=${me} />`;
   const seconds = Math.ceil((state.blockedUntil - time) / 1000);
   const resuming = state.last?.idx === state.idx && state.last.at;
-  const wait = soon && state.endsAt - state.startsAt === state.duration * 1000 && Math.ceil((state.startsAt - time) / 1000);
-  const label = !online ? 'On se reconnecte…' : state.paused ? 'Pause' : soon ? (resuming ? 'La musique reprend…' : 'Prépare-toi')
+  const held = soon && state.waiting?.length > 0;
+  const wait = soon && !held && state.endsAt - state.startsAt === state.duration * 1000 && Math.ceil((state.startsAt - time) / 1000);
+  const label = !online ? 'On se reconnecte…' : state.paused ? 'Pause' : held ? waitingFor(state) : soon ? (resuming ? 'La musique reprend…' : 'Prépare-toi')
     : blocked ? `${me.teamId ? 'Ton équipe est bloquée' : 'Ton buzzer est bloqué'}` : over ? 'C’est fini !' : 'Buzze dès que tu sais';
   return html`<${Targets} state=${state} />
     ${result ? html`<${Result} state=${state} last=${result} me=${me} />` : html`<p class="buzz-label short" role="status">${label}</p>`}

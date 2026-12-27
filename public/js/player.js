@@ -1,7 +1,8 @@
 import { Ballot, Intro, Leave, Upcoming, Report, Round, SoundCheck, Answer, AutoControls, Disc, Gone, Link, Offline, Podium, Scores, Timer, html, joinUrl, Copy, ranking, useEffect, useLast, useNow, useRef, useRoom, useState, useYouTube } from './ui.js';
+import { HeadsetTest, MySound, SoundProof } from './synchro.js';
 import { closeMic, BuzzButton, BuzzGame, Targets, MicReady, Result, VoiceSetup, usePress, useResult } from './buzz.js';
 import { remember } from './home.js';
-import { nickname, ownerToken, playerToken } from './store.js';
+import { nickname, ownerToken, playerToken, soundDelay } from './store.js';
 import { keepAwake, play } from './sound.js';
 
 export function PlayerPage({ code }) {
@@ -9,8 +10,9 @@ export function PlayerPage({ code }) {
   const { state, send, now, online, error, gone } = useRoom(code, { role: 'player', token, owner: ownerToken(code) });
   const me = state?.me;
   const [volume, setVolume] = useState(80);
+  const [delay, setDelay] = useState(soundDelay());
   const phones = !!me && state.sound === 'phones';
-  const yt = useYouTube(phones ? state : null, now, { volume, onBroken: () => state && send({ t: 'broken', idx: state.idx }) });
+  const yt = useYouTube(phones ? state : null, now, { volume, delay, send, onBroken: () => state && send({ t: 'broken', idx: state.idx }) });
   useEffect(keepAwake, []);
   useEffect(() => closeMic, []);
   useEffect(() => { if (me) remember(code, `/${code}`); }, [me?.id]);
@@ -39,7 +41,7 @@ export function PlayerPage({ code }) {
     <main class=${`${duo ? 'duo' : ''} ${phones ? 'with-disc' : ''}`}>
       <div class="slot">
         <${Round} state=${state} />
-        ${state.phase === 'lobby' && phones && html`<${SoundCheck} />`}
+        ${state.phase === 'lobby' && phones && html`<${SoundCheck} /><${HeadsetTest} delay=${delay} setDelay=${setDelay} />`}
         ${state.phase === 'lobby' && html`<${Lobby} state=${state} send=${send} code=${code} />`}
         ${!['lobby', 'finished'].includes(state.phase) && state.teams.length > 0 && !me.teamId && html`<${PickTeam} state=${state} send=${send} />`}
         ${state.phase === 'finished' && html`<${Podium} state=${state} />`}
@@ -57,7 +59,10 @@ export function PlayerPage({ code }) {
       <div class="slot">
         ${ready && state.format === 'buzz' && state.phase === 'playing' && html`<${MicReady} />`}
         ${!answering && html`<${Report} state=${state} send=${send} online=${online} error=${error} />`}
-        ${phones && html`<label class="volume">Volume <input type="range" min="0" max="100" value=${volume} onInput=${(e) => setVolume(+e.target.value)} /></label>`}
+        ${phones && html`<label class="volume">Volume <input type="range" min="0" max="100" value=${volume} onInput=${(e) => setVolume(+e.target.value)} /></label>
+          <${MySound} state=${state} yt=${yt} now=${now} />`}
+        ${phones && ['buzzed', 'reveal'].includes(state.phase) && !answering && html`<${SoundProof} state=${state} me=${me.id}>
+          <${HeadsetTest} delay=${delay} setDelay=${setDelay} /><//>`}
         ${state.mode === 'auto' && !phones && ['lobby', 'playing'].includes(state.phase) && !(state.format === 'buzz' && state.idx > 0) && html`<p class="wait">La musique sort de l’écran de la partie, pas de ton téléphone.</p>`}
         ${!phones && standing}
         ${live && !standing && html`<div class="live-scores"><${Scores} rows=${ranking(state)} state=${state} me=${me.unit} /></div>`}
@@ -103,14 +108,17 @@ function Outcome({ state, now }) {
 
 function Buzzer({ state, send, now, online }) {
   const { me, buzz, phase } = state;
-  const open = online && phase === 'playing' && !state.paused && !me.blocked;
+  const time = useNow(now, phase === 'playing' && !state.paused);
+  // La musique part un court instant après l'ordre de l'animateur : le buzzer s'ouvre avec elle.
+  const soon = phase === 'playing' && !state.paused && time < state.startsAt;
+  const open = online && phase === 'playing' && !state.paused && !soon && !me.blocked;
   const isMe = buzz?.playerId === me.id;
   const [press, down] = usePress(state, open, send);
   let label = 'Prêt ?';
   if (!online) label = 'On se reconnecte…';
   else if (buzz) label = isMe ? 'À toi, réponds !' : `${buzz.name} répond`;
   else if (me.blocked) label = 'Raté ! Attends une autre erreur';
-  else if (phase === 'playing') label = state.paused ? 'Pause' : 'Buzze dès que tu sais';
+  else if (phase === 'playing') label = state.paused ? 'Pause' : soon ? 'Prépare-toi' : 'Buzze dès que tu sais';
   const { found, last, asks } = state;
   const missing = found.title && !found.artist && asks?.artist !== false ? 'Titre trouvé, il reste l’artiste' : found.artist && !found.title && asks?.title !== false ? 'Artiste trouvé, il reste le titre' : '';
   const note = missing || (last?.kind === 'wrong' && !buzz && !me.blocked && phase === 'playing' && `Mauvaise réponse de ${last.name}`);

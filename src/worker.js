@@ -1,5 +1,5 @@
 import { DurableObject } from 'cloudflare:workers';
-import { away, back, clean, cleanTracks, createGame, draw, drawRounds, suspend, int, join, mayControl, nextDeadline, ownerAction, playerAction, reportTrack, settleSkip, tick, view } from './game.js';
+import { away, back, clean, cleanTracks, createGame, draw, drawRounds, suspend, int, join, mayControl, nextDeadline, ownerAction, playerAction, reportTrack, settleSkip, settleStart, soundNews, tick, view } from './game.js';
 
 import { catalog, summary, clipRef } from './catalog.js';
 import { isBase } from '../public/js/catalog.js';
@@ -465,6 +465,7 @@ export class Room extends DurableObject {
 
     const who = ws.deserializeAttachment();
     if (msg.t === 'report') return this.report(ws, who, msg);
+    if (msg.t === 'ready' || msg.t === 'heard') return this.soundNews(who, msg, now);
     let changed = false;
     if (msg.t === 'join' && who.role === 'player') {
       const token = clean(msg.token, 60);
@@ -490,6 +491,22 @@ export class Room extends DurableObject {
     await this.save();
   }
 
+  /** Nouvelles du son : fréquentes et sans urgence, elles sont regroupées avant d'être montrées à tous. */
+  async soundNews(who, msg, now) {
+    const game = this.game;
+    const key = who.playerId || (who.role === 'host' ? 'host' : null);
+    if (!key || !soundNews(game, key, msg)) return;
+    if (settleStart(game, now, this.online())) {
+      this.broadcast();
+      await this.save();
+      return;
+    }
+    if (msg.t === 'ready' ? game.waiting || game.phase === 'ready' : game.phase !== 'playing') {
+      this.news ||= setTimeout(() => { this.news = null; if (this.game) this.broadcast(); }, 300);
+    }
+    await this.ctx.storage.put('game', game);
+  }
+
   async webSocketClose(ws) { await this.left(ws); }
   async webSocketError(ws) { await this.left(ws); }
 
@@ -501,7 +518,8 @@ export class Room extends DurableObject {
     const missing = who.playerId && !online.includes(who.playerId) && away(this.game, who.playerId, now);
     const stopped = (!online.length || (who.owner && !this.hasOwner(ws))) && suspend(this.game, now);
     const skipped = settleSkip(this.game, now, online);
-    if (missing || stopped || skipped) await this.save();
+    const started = settleStart(this.game, now, online);
+    if (missing || stopped || skipped || started) await this.save();
     this.broadcast(ws);
   }
 

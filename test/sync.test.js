@@ -23,7 +23,8 @@ class FakePlayer {
   after(ms, state) {
     clearTimeout(this.wait);
     this.set(3);
-    this.wait = setTimeout(() => this.set(state), ms);
+    this.then = state;
+    this.wait = setTimeout(() => this.set(this.then), ms);
   }
   getCurrentTime() { return this.state === 1 ? this.pos + (Date.now() - this.since) / 1000 : this.pos; }
   getPlayerState() { return this.state; }
@@ -37,7 +38,7 @@ class FakePlayer {
     if (this.state === 1) return;
     if (this.state === 2) { clearTimeout(this.wait); this.wait = setTimeout(() => this.set(1), this.start); }
     else if (this.state === 5) this.after(this.load, 1);
-    else if (this.state === 3) this.after(this.jump, 1);
+    else if (this.state === 3) this.then = 1;
   }
   pauseVideo() { clearTimeout(this.wait); this.set(2); }
   stopVideo() { clearTimeout(this.wait); this.state = -1; }
@@ -60,7 +61,9 @@ async function setup(t, speeds) {
   t.mock.timers.enable({ apis: ['Date', 'setTimeout', 'setInterval'], now: T0 });
   const devices = speeds.map((speed) => {
     const parent = { append(slot) { slot.speed = speed; }, querySelector: () => null, replaceChildren() {} };
-    speed.player = new Player(parent, {});
+    speed.news = [];
+    speed.ready = 0;
+    speed.player = new Player(parent, { onSound: (n) => speed.news.push({ ...n }), onPrepared: () => { speed.ready++; } });
     return speed;
   });
   await flush();
@@ -134,4 +137,40 @@ test('un seul appareil qui joue garde sa musique sans recalage fin', async (t) =
   run(8000);
   assert.ok(audible(d));
   assert.equal(d.yt.jumps, 0);
+});
+
+test('chaque appareil annonce que l’extrait est chargé, puis quand son premier son est sorti', async (t) => {
+  const { devices, run, sync } = await setup(t, [FRIEND(), SLOW()]);
+  const want = { videoId: 'a', pos: 30, at: Date.now() + 4000, together: true };
+  sync(want);
+  run(3200);
+  for (const d of devices) assert.equal(d.ready, 1, 'prêt avant la vérification du serveur');
+  run(4000);
+  for (const d of devices) {
+    assert.equal(d.news.length, 1);
+    assert.equal(d.news[0].at, want.at);
+    assert.ok(Math.abs(d.news[0].start - d.start) <= 60, `départ mesuré ${d.news[0].start}, réel ${d.start}`);
+    assert.ok(Math.abs(d.news[0].drift + d.start) <= 60, `écart mesuré ${d.news[0].drift}`);
+  }
+});
+
+test('un buzz avant le premier son le dit : rien n’a été entendu', async (t) => {
+  const { devices: [d], run, sync } = await setup(t, [{ load: 6000, jump: 80, start: 40 }]);
+  const at = Date.now() + 4000;
+  sync({ videoId: 'a', pos: 30, at, together: true });
+  run(4900);
+  assert.equal(d.ready, 0);
+  sync({ videoId: 'a', pos: 30.9, at: null, together: true });
+  assert.deepEqual(d.news, [{ at, start: null, drift: null }]);
+});
+
+test('casque réglé : la musique part plus tôt, d’autant que son retard', async (t) => {
+  const { devices: [d], run, sync } = await setup(t, [FRIEND()]);
+  const want = { videoId: 'a', pos: 10, at: Date.now() + 4000, together: true, delay: 240 };
+  sync(want);
+  run(3750);
+  assert.ok(!audible(d));
+  run(2000);
+  assert.ok(audible(d) && Math.abs(late(d, want) + 0.24) < 0.1, `avance ${-late(d, want)}`);
+  assert.ok(Math.abs(d.news[0].drift) < 100, 'l’écart annoncé est celui entendu dans le casque');
 });

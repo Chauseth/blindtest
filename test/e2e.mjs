@@ -138,6 +138,7 @@ async function hosted() {
   // Le buzzer est un vrai cercle, bordé de 24 segments ; sans fin d'extrait réglée, il n'y a pas de temps affiché.
   const round = await ana.locator('.buzzer span').boundingBox();
   assert.ok(Math.abs(round.width - round.height) < 0.5, `buzzer rond ${round.width} × ${round.height}`);
+  await ana.locator('.buzzer:enabled').waitFor();
   assert.equal(await ana.locator('.buzzer path.on').count(), 24);
   assert.equal(await ana.locator('.time-left').count(), 0);
   await Promise.all([ana.shot('joueur-buzzer'), host.shot('animateur-jeu'), tv.shot('tele-jeu')]);
@@ -146,6 +147,11 @@ async function hosted() {
   await host.button('Faux').waitFor();
   await Promise.all([host, ana, cleo].map((p) => p.waitForFunction(() => window.yt.state === 2))); // musique coupée au buzz
   const winner = (await host.locator('.judge h2').textContent()).startsWith('Ana') ? ana : cleo;
+  // La preuve du son : chacun voit quand la musique est partie, et ce qu'il avait entendu au buzz.
+  await bob.locator('.proof summary').filter({ hasText: 'Son parti en même temps partout' }).waitFor();
+  await bob.locator('.proof summary').click();
+  assert.equal(await bob.locator('.proof li').filter({ hasText: 'de musique au buzz' }).count(), 4);
+  await bob.shot('preuve-son');
   await Promise.all([winner.shot('joueur-a-toi'), host.shot('animateur-juge'), tv.shot('tele-buzz')]);
   await host.button('Faux').click();
   await waitText(winner, 'Raté !');

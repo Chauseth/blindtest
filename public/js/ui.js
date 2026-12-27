@@ -83,15 +83,17 @@ export const Gone = ({ code }) => html`
     <${Link} to="/" class="btn main">Retour à l’accueil<//>
   </main>`;
 
-export function useYouTube(state, now, { volume = 80, onBroken } = {}) {
+export function useYouTube(state, now, { volume = 80, delay = 0, onBroken, send } = {}) {
   const player = useRef(null);
   const latest = useRef({});
   latest.current = {
-    play: state?.play ? { ...state.play, together: state.sound === 'phones' } : null, volume, onBroken,
+    play: state?.play ? { ...state.play, together: state.sound === 'phones', delay: state.sound === 'phones' ? delay : 0 } : null,
+    volume, onBroken, send, idx: state?.idx,
   };
   const [blocked, setBlocked] = useState(false);
   const [offline, setOffline] = useState(false);
   const [bad, setBad] = useState(null);
+  const [sound, setSound] = useState(null);
   const [tried, setTried] = useState(false);
   // Le lecteur vit exactement aussi longtemps que son emplacement dans la page.
   const box = useRef((el) => {
@@ -101,11 +103,13 @@ export function useYouTube(state, now, { volume = 80, onBroken } = {}) {
       volume: latest.current.volume,
       onBlocked: setBlocked,
       onOffline: () => setOffline(true),
+      onPrepared: () => latest.current.send?.({ t: 'ready', idx: latest.current.idx }),
+      onSound: (news) => { setSound(news); latest.current.send?.({ t: 'heard', ...news }); },
       onBroken: (id) => { setBad(id); latest.current.onBroken?.(id); },
     });
     player.current?.sync(latest.current.play);
   }).current;
-  useEffect(() => { player.current?.sync(latest.current.play); }, [state?.play?.videoId, state?.play?.pos, state?.play?.at, state?.idx, state?.sound]);
+  useEffect(() => { player.current?.sync(latest.current.play); }, [state?.play?.videoId, state?.play?.pos, state?.play?.at, state?.idx, state?.sound, delay]);
   useEffect(() => { player.current?.setVolume(volume); }, [volume]);
   // Premier toucher : on relance nous-mêmes. S'il ne suffit pas, le suivant ira droit au lecteur.
   const retry = () => { setTried(true); player.current?.retry(); };
@@ -114,7 +118,7 @@ export function useYouTube(state, now, { volume = 80, onBroken } = {}) {
     const t = setTimeout(() => setTried(false), 6000);
     return () => clearTimeout(t);
   }, [blocked, tried]);
-  return { box, player, blocked, tried, retry, offline, bad: bad && bad === state?.play?.videoId };
+  return { box, player, blocked, tried, retry, offline, sound, bad: bad && bad === state?.play?.videoId };
 }
 
 /**
@@ -210,10 +214,14 @@ export function useNow(now, active) {
   return now();
 }
 
+/** Le départ est retardé parce que l'extrait n'est pas encore chargé partout. */
+export const waitingFor = ({ waiting }) => `On attend le son de ${waiting.length > 2 ? `${waiting.length} joueurs` : waiting.join(' et ')}…`;
+
 export function Timer({ state, now }) {
   const t = useNow(now, state.phase === 'playing' && !state.paused);
   if (state.phase !== 'playing') return null;
   if (state.paused) return html`<div class="timer"><b>Pause</b></div>`;
+  if (state.waiting?.length && t < state.startsAt) return html`<p class="buzz-label" role="status">${waitingFor(state)}</p>`;
   const wait = Math.ceil((state.startsAt - t) / 1000);
   if (wait > 0 && state.endsAt - state.startsAt === state.duration * 1000) return html`<div class="countdown" key=${wait}>${wait}</div>`;
   const left = Math.max(0, state.endsAt - Math.max(t, state.startsAt));
@@ -298,7 +306,7 @@ export function Intro({ state, now }) {
   const time = useNow(now, first);
   if (!first || time >= state.startsAt) return null;
   const [name, how] = formats[state.format];
-  return html`<section class=${`intro ${state.format}`}><h2>${name}</h2><p>${how}</p>${state.round?.rule === 'double' && html`<b class="tag">Points doubles</b>`}</section>`;
+  return html`<section class=${`intro ${state.format}`}><h2>${name}</h2><p>${how}</p>${state.waiting?.length > 0 && html`<b role="status">${waitingFor(state)}</b>`}${state.round?.rule === 'double' && html`<b class="tag">Points doubles</b>`}</section>`;
 }
 
 export const Upcoming = ({ state }) => state.upcoming && html`<p class="programme"><small>Ensuite, manche ${state.upcoming.number} · ${roundMode(state, state.upcoming)}</small><b>${state.upcoming.name}</b></p>`;
