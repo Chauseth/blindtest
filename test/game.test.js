@@ -272,7 +272,7 @@ test('catalogue : chaque thème est bien fourni et sans doublon', async () => {
   const { catalog } = await import('../src/catalog.js');
   assert.equal(catalog.length, 19);
   for (const list of catalog) {
-    assert.ok(list.tracks.length >= 40, `${list.name} : ${list.tracks.length}`);
+    assert.ok(list.tracks.length >= 200, `${list.name} : ${list.tracks.length}`);
     assert.ok(list.tracks.length <= 700, list.name);
     assert.equal(new Set(list.tracks.map((t) => t.videoId)).size, list.tracks.length, list.name);
   }
