@@ -4,6 +4,7 @@ import { connect } from './net.js';
 import { play } from './sound.js';
 import { formats, rules, reportReasons } from './catalog.js';
 import { Player } from './youtube.js';
+import { warmup } from './store.js';
 import { ChangeThemes } from './themes.js';
 
 export { html, useEffect, useRef, useState };
@@ -101,6 +102,8 @@ export function useYouTube(state, now, { volume = 80, delay = 0, onBroken, send 
     player.current = el && new Player(el, {
       now,
       volume: latest.current.volume,
+      warmup: warmup(),
+      onWarmup: warmup,
       onBlocked: setBlocked,
       onOffline: () => setOffline(true),
       onPrepared: () => latest.current.send?.({ t: 'ready', idx: latest.current.idx }),

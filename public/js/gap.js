@@ -1,7 +1,7 @@
 // Lecture des mesures de son envoyées par chaque appareil : fonctions pures, sans affichage.
 
 /** Écart que personne ne remarque en jouant, en ms. */
-export const CLOSE = 300;
+export const CLOSE = 150;
 
 export const seconds = (ms) => `${(Math.abs(ms) / 1000).toFixed(Math.abs(ms) < 995 ? 2 : 1).replace('.', ',')} s`;
 
@@ -9,7 +9,7 @@ export const seconds = (ms) => `${(Math.abs(ms) / 1000).toFixed(Math.abs(ms) < 9
 export const within = (ms) => (Math.abs(ms) < 50 ? 'à moins de 0,05 s près' : `à ${seconds(ms)} près`);
 
 /** Musique entendue par un joueur au moment du buzz, en ms. Null si on ne le sait pas. */
-export const listened = (row, buzz) => (row.missing ? null : row.start === null ? 0 : Math.max(0, buzz.after - row.start));
+export const listened = (row, buzz) => (row.missing ? null : row.start === null ? 0 : Math.max(0, buzz.after - Math.max(0, row.start)));
 
 /** « toi », « Ana et Bob », « Ana, Bob et toi ». */
 export function people(rows, me) {
@@ -41,7 +41,7 @@ export function verdict({ rows, buzz }, me) {
 export function detail(row, buzz) {
   if (row.missing) return 'Pas de mesure reçue';
   if (row.start === null) return 'Le son n’était pas encore parti';
-  const parts = [`Départ à +${seconds(row.start)}`];
+  const parts = [`Départ à ${row.start < 0 ? '−' : '+'}${seconds(row.start)}`];
   if (buzz) parts.push(`${seconds(listened(row, buzz))} de musique au buzz`);
   else if (row.drift !== null) parts.push(row.drift < 0 ? `ensuite ${seconds(row.drift)} de retard` : `ensuite ${seconds(row.drift)} d’avance`);
   return parts.join(' · ');

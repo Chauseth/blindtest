@@ -77,7 +77,7 @@ npm run test:e2e   # parties complètes dans des navigateurs (Playwright requis,
 | `public/js/themes.js` | Choix des catégories et des manches, à la création et entre deux parties |
 | `public/js/buzz.js`, `public/js/speech.js` | Buzzer et son anneau, écrans du buzzer automatique, dictée du navigateur |
 | `public/js/clip.js` | Chronomètre de l’extrait affiché autour du buzzer |
-| `public/js/youtube.js` | Lecteur YouTube calé sur l'horloge du serveur : chargement en silence avant le départ, puis recalage dès 0,3 s d'écart quand chacun écoute sur son appareil (testé dans `test/sync.test.js`) |
+| `public/js/youtube.js` | Lecteur YouTube calé sur l'horloge du serveur : chargement en silence avant le départ, puis départ avancé du temps de démarrage mesuré sur l'appareil, puis recalage dès 0,15 s d'écart quand chacun écoute sur son appareil (testé dans `test/sync.test.js`) |
 | `public/js/synchro.js`, `public/js/gap.js` | Preuve du son en partie (départ mesuré chez chacun, musique entendue au buzz) et réglage du retard d'un casque Bluetooth |
 
 Limite connue : quand le son sort des téléphones, l'identifiant de la vidéo y est forcément envoyé. Un joueur qui fouille dans les outils du navigateur peut donc le retrouver.

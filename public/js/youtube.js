@@ -17,12 +17,15 @@ export function loadApi() {
 const PLAYING = 1; const PAUSED = 2; const BUFFERING = 3; const ENDED = 0;
 // Quand chacun écoute sur son appareil : écart toléré avec l'horloge commune (en secondes),
 // et nombre de recalages rapprochés par départ, pour ne pas hacher la musique sur un réseau instable.
-const TOLERANCE = 0.3;
+// Un saut coupe la musique un court instant : au-delà de MAX_FIXES, seuls les vrais retards sont repris.
+const TOLERANCE = 0.15;
+const LOOSE = 0.3;
 const MAX_FIXES = 3;
+const median = (list) => [...list].sort((a, b) => a - b)[Math.floor((list.length - 1) / 2)];
 
 export class Player {
-  /** callbacks : onBlocked(bool), onBroken(videoId), onOffline(), onPrepared(), onSound({ at, start, drift }) */
-  constructor(parent, { now = Date.now, volume = 80, ...callbacks } = {}) {
+  /** callbacks : onBlocked(bool), onBroken(videoId), onOffline(), onPrepared(), onSound({ at, start, drift }), onWarmup(list) */
+  constructor(parent, { now = Date.now, volume = 80, warmup = [], ...callbacks } = {}) {
     this.now = now;
     this.volume = volume;
     this.cb = callbacks;
@@ -33,6 +36,8 @@ export class Player {
     this.fixes = 0;
     // Temps que met cet appareil à repartir après un saut, mesuré à chaque recalage.
     this.lag = 0.2;
+    // Temps entre l'ordre de lecture et le premier son (en ms), d'après les derniers départs : on appuie d'autant plus tôt.
+    this.warmup = warmup;
     const slot = document.createElement('div');
     parent.append(slot);
     this.parent = parent;
@@ -116,17 +121,21 @@ export class Player {
     this.fixes = 0;
     this.landing = false;
     this.prepared = false;
-    if (!same) { this.heard = null; this.told = null; }
+    this.placed = false;
+    if (!same) { this.heard = null; this.told = null; this.launch = null; }
     this.apply();
   }
 
   /** L'heure commune, avancée du retard du casque. */
   clock() { return this.now() + (this.want?.delay || 0); }
 
-  shouldPlay() { return !!this.want && this.want.at !== null && this.clock() >= this.want.at; }
+  shouldPlay() { return !!this.want && this.want.at !== null && this.clock() + this.early() >= this.want.at; }
+
+  /** Avance prise sur l'ordre de lecture, en ms. La médiane écarte un départ raté par le réseau. */
+  early() { return this.want?.together && this.warmup.length ? Math.min(500, Math.max(0, median(this.warmup))) : 0; }
 
   /** Premier son de ce départ : retard sur l'heure prévue, en ms. */
-  hear() { this.heard ??= Math.max(0, Math.round(this.clock() - this.want.at)); }
+  hear() { this.heard ??= Math.round(this.clock() - this.want.at); }
 
   /** Transmet la mesure, sans répéter un écart qui n'a presque pas bougé. */
   tell(at, drift) {
@@ -171,7 +180,9 @@ export class Player {
         else if (!this.asked) {
           this.asked = Date.now();
           // Déjà prête au bon endroit : un saut inutile ferait perdre du temps.
-          const placed = state === PAUSED && Math.abs(yt.getCurrentTime() - target) < TOLERANCE;
+          const placed = state === PAUSED && Math.abs(yt.getCurrentTime() - target) < LOOSE;
+          // Seul un départ préparé, à l'heure et sans saut renseigne sur le temps de démarrage.
+          this.launch = placed && this.prepared && this.clock() < want.at + 50 ? this.early() : null;
           if (!placed && state !== BUFFERING) this.seek(target);
           yt.playVideo();
         } else if (state !== BUFFERING && Date.now() - this.asked > 3500) this.setBlocked(true);
@@ -179,14 +190,16 @@ export class Player {
         // Pendant le chargement on laisse venir la première image : la pause suivra, et le son est coupé.
         if (state === PLAYING) yt.pauseVideo();
         if (state === PAUSED) {
-          const placed = Math.abs(yt.getCurrentTime() - this.target()) <= 0.1;
+          const off = Math.abs(yt.getCurrentTime() - this.target());
+          // On vise juste, une fois ; ensuite une image près suffit, pour ne pas chercher sans fin.
+          const placed = off <= (this.placed ? 0.1 : 0.03);
           if (placed && !this.prepared && want.together) { this.prepared = true; this.cb.onPrepared?.(); }
-          if (!placed && Date.now() - this.lastSeek > 800) this.seek(this.target());
+          if (!placed && Date.now() - this.lastSeek > 800) { this.placed = true; this.seek(this.target()); }
         }
       }
       if (!playing || state === PLAYING) { this.asked = 0; if (!playing) this.setBlocked(false); }
     }
-    if (want.at !== null && !playing) this.starter = setTimeout(() => this.apply(), Math.min(1000, Math.max(0, want.at - this.clock())));
+    if (want.at !== null && !playing) this.starter = setTimeout(() => this.apply(), Math.min(1000, Math.max(0, want.at - this.early() - this.clock())));
   }
 
   /** Rattrape l'écart avec l'horloge commune (négatif : cet appareil est en retard). */
@@ -198,13 +211,19 @@ export class Player {
     }
     // Juste après un départ ou un saut, la position annoncée par YouTube n'est pas encore fiable.
     if (now - this.lastSeek < 1000 || now - this.playingSince < 600) return;
+    if (this.launch !== null && this.launch !== undefined) {
+      this.warmup = [...this.warmup, Math.round(this.launch - drift * 1000)].slice(-5);
+      this.launch = null;
+      this.cb.onWarmup?.(this.warmup);
+    }
     if (this.landing) {
       this.landing = false;
       this.lag = Math.min(2, Math.max(0, this.lag - drift));
     }
     this.tell(this.want.at, Math.round(drift * 1000));
     // Au-delà de quelques recalages on espace, mais personne ne reste en retard jusqu'à la fin.
-    if (Math.abs(drift) <= TOLERANCE || (this.fixes >= MAX_FIXES && now - this.lastSeek < 8000)) return;
+    const tired = this.fixes >= MAX_FIXES;
+    if (Math.abs(drift) <= (tired ? LOOSE : TOLERANCE) || (tired && now - this.lastSeek < 8000)) return;
     this.fixes++;
     this.landing = true;
     this.seek(this.target() + this.lag);

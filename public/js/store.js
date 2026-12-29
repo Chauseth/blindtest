@@ -20,6 +20,11 @@ export const answerWith = (value) => (value === undefined ? (read('answer') === 
 export const voiceLang = (value) => (value === undefined ? (read('lang') === 'en-US' ? 'en-US' : 'fr-FR') : write('lang', value));
 /** Retard du casque ou de l'enceinte de cet appareil, en ms. */
 export const soundDelay = (value) => (value === undefined ? Math.min(600, Math.max(0, Number(read('delay')) || 0)) : write('delay', value));
+/** Derniers temps de démarrage du lecteur sur cet appareil, en ms. */
+export const warmup = (value) => {
+  if (value !== undefined) return write('warmup', JSON.stringify(value));
+  try { return JSON.parse(read('warmup')).filter(Number.isFinite).slice(-5); } catch { return []; }
+};
 export const micChoice = { get: () => read('mic'), set: (id) => write('mic', id) };
 
 const WORDS = [

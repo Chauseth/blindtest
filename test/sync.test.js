@@ -174,3 +174,31 @@ test('casque réglé : la musique part plus tôt, d’autant que son retard', as
   assert.ok(audible(d) && Math.abs(late(d, want) + 0.24) < 0.1, `avance ${-late(d, want)}`);
   assert.ok(Math.abs(d.news[0].drift) < 100, 'l’écart annoncé est celui entendu dans le casque');
 });
+
+test('des appareils de vitesses différentes apprennent leur temps de démarrage et partent ensemble', async (t) => {
+  const { devices, run, sync } = await setup(t, [
+    { load: 300, jump: 80, start: 40 }, { load: 900, jump: 200, start: 280 }, { load: 500, jump: 100, start: 140 }]);
+  let want;
+  for (let i = 0; i < 4; i++) {
+    want = { videoId: `v${i}`, pos: 20 + i, at: Date.now() + 4000, together: true };
+    sync(want);
+    run(3900, () => devices.forEach((d) => assert.ok(!audible(d), 'aucun son en avance')));
+    run(5000);
+  }
+  for (const d of devices) {
+    const { start, drift } = d.news.findLast((n) => n.at === want.at);
+    assert.ok(Math.abs(start) <= 40 && Math.abs(drift) <= 40, `départ ${start} ms, écart ${drift} ms`);
+    assert.ok(d.yt.jumps <= 1, `${d.yt.jumps} sauts en 4 morceaux`);
+  }
+});
+
+test('un départ raté par le réseau ne dérègle pas les suivants', async (t) => {
+  const { devices: [d], run, sync } = await setup(t, [{ load: 300, jump: 80, start: 100 }]);
+  for (let i = 0; i < 6; i++) {
+    d.start = i === 3 ? 900 : 100;
+    const want = { videoId: `v${i}`, pos: 20, at: Date.now() + 4000, together: true };
+    sync(want);
+    run(9000);
+    if (i > 0 && i !== 3) assert.ok(Math.abs(d.news.find((n) => n.at === want.at).start) <= 40, `départ ${i}`);
+  }
+});
