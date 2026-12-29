@@ -2,7 +2,7 @@ import { DurableObject } from 'cloudflare:workers';
 import { away, back, clean, cleanTracks, createGame, draw, drawRounds, suspend, int, join, mayControl, nextDeadline, ownerAction, playerAction, reportTrack, settleSkip, settleStart, soundNews, tick, view } from './game.js';
 
 import { catalog, summary, clipRef } from './catalog.js';
-import { difficulties, isBase, suits } from '../public/js/catalog.js';
+import { difficulties, isBase, levelReasons, suits } from '../public/js/catalog.js';
 
 /** Avant la première partie ou entre deux parties. */
 const between = (game) => ['lobby', 'finished'].includes(game.phase);
@@ -183,7 +183,7 @@ export class Group extends DurableObject {
     await this.ctx.storage.transaction(async (tx) => {
       const row = await tx.get(key) || { ref, reasons: {}, main: 0, phones: 0 };
       row.reasons[reason] = (row.reasons[reason] || 0) + 1;
-      row[sound]++;
+      if (sound) row[sound]++;
       await tx.put(key, row);
     });
   }
@@ -310,6 +310,7 @@ export class Room extends DurableObject {
   setTracks(tracks) {
     this.game.tracks = cleanTracks(tracks);
     this.game.sources = tracks.slice(0, this.game.tracks.length).map((t) => t.sourceId);
+    this.game.levels = tracks.slice(0, this.game.tracks.length).map((t) => t.level || null);
   }
 
   /** Les listes complètes servent aux parties suivantes. Une clé par liste, à cause de la taille maximale d'une valeur. */
@@ -337,6 +338,7 @@ export class Room extends DurableObject {
     } else this.game.tracks = draw(lists, pool.count, played);
     if (this.game.tracks.some((t) => t.sourceId)) {
       this.game.sources = this.game.tracks.map((t) => t.sourceId);
+      this.game.levels = this.game.tracks.map((t) => t.level || null);
       this.game.tracks = cleanTracks(this.game.tracks);
     }
     await this.ctx.storage.put('pool', { ...pool, played: left ? played : played.filter((id) => !known.has(id)) });
@@ -430,7 +432,10 @@ export class Room extends DurableObject {
         const original = theme?.tracks.find((t) => t.videoId === track.videoId);
         if (original) {
           const ref = await clipRef({ ...track, revision: original.revision });
-          await maintenance(this.env).countIssue(ref, msg.reason, sound);
+          // Un avis sur la difficulté ne vaut que pour le niveau affiché : il s'éteint de lui-même après un reclassement.
+          const level = game.levels?.[game.idx] || original.level;
+          if (levelReasons.includes(msg.reason)) await maintenance(this.env).countIssue(ref, `${msg.reason}-${level}`);
+          else await maintenance(this.env).countIssue(ref, msg.reason, sound);
         } else {
           error('Cet extrait a changé. Il ne fait plus partie du catalogue.');
           return;

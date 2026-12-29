@@ -180,6 +180,30 @@ test('signalements du catalogue centralisés sans titre, identité ni code de gr
   assert.ok(g.sources.every((x) => x === 'catalog-rock'));
 });
 
+test('trop dur ou trop facile : un avis compté avec le niveau du morceau, à part des problèmes de son', async () => {
+  const { g, sockets:[a,b], owner, send, call } = await reportingRoom();
+  const { level } = catalog.find((l) => l.id === 'catalog-rock').tracks.find((t) => t.videoId === g.tracks[0].videoId);
+  assert.equal(g.levels.length, g.tracks.length);
+  for (const who of [a,b,owner]) assert.equal(view(g,who.deserializeAttachment()).level,level);
+  await send(a, { reason:'hard' });
+  await send(b, { reason:'easy' });
+  await send(owner, { reason:'timing' });
+  assert.equal(view(g,a.deserializeAttachment()).reporting.reason,'hard');
+  assert.deepEqual(await (await call('catalog/reports')).json(),[
+    { ref: await clipRef(g.tracks[0]), reasons:{ ['hard-' + level]:1, ['easy-' + level]:1, timing:1 }, main:1, phones:0 },
+  ]);
+  ownerAction(g,{ t:'finish' },Date.now());
+  assert.equal(view(g,a.deserializeAttachment()).level,undefined);
+});
+
+test('un morceau des listes du groupe n’a pas de difficulté, mais accepte les mêmes avis', async () => {
+  const { g, sockets:[a,b], send, call } = await reportingRoom(false);
+  assert.equal(view(g,a.deserializeAttachment()).level,undefined);
+  await send(a, { reason:'hard' });
+  await send(b, { reason:'hard' });
+  assert.deepEqual((await (await call('groups/mes-amis/reports')).json())[0].reasons,{ hard:2 });
+});
+
 test('la salle contrôle l’identité, le motif et le passage y compris en mode buzzer', async () => {
   const { g, sockets:[a], owner, msg } = await reportingRoom();
   assert.equal(reportTrack(g, { role:'tv' },msg),false);
@@ -354,6 +378,8 @@ test('la difficulté trie le catalogue, pas les listes du groupe, à la créatio
   const g = room.game;
   assert.equal(g.tracks.filter((t) => level.get(t.videoId) === 1).length, 57);
   assert.equal(g.tracks.filter((t) => !level.has(t.videoId)).length, 3);
+  const aligned = () => assert.deepEqual(g.levels, g.tracks.map((t) => level.get(t.videoId) || null));
+  aligned();
   assert.ok(g.tracks.every((t) => !('level' in t)));
   assert.equal(view(g,{ role:'tv', owner:true }).setup.difficulty,'easy');
 
@@ -368,6 +394,7 @@ test('la difficulté trie le catalogue, pas les listes du groupe, à la créatio
   ownerAction(g,{ t:'finish' },0);
   await room.webSocketMessage(socket,JSON.stringify({ t:'start' }));
   assert.deepEqual(levels(),[1,2]);
+  aligned();
   ownerAction(g,{ t:'finish' },0);
   // Une ancienne page n'envoie rien, une valeur inconnue ne casse rien : tout le catalogue.
   for (const difficulty of [undefined,'constructor']) {

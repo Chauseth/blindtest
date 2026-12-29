@@ -25,7 +25,7 @@ Les parties sont conservées pendant 24 heures après la dernière activité. Si
 
 ## Difficulté
 
-Chaque morceau du catalogue a un niveau (`level` dans `src/listes-de-base.json`), estimé pour un groupe d’amis français : 1 incontournable, 2 connu, 3 pointu. Pour une catégorie de passionnés comme la K-pop, le niveau vise quelqu’un qui aime ce style. **Facile** ne garde que le niveau 1, **Normal** (par défaut) les niveaux 1 et 2, **Difficile** les niveaux 2 et 3, **Tout** ne trie rien. Le choix se fait à la création, et au moment de changer les catégories. En soirée, chaque manche a sa difficulté. Les listes du groupe ne sont pas classées et sont jouées en entier. Tout nouveau morceau du catalogue doit avoir un niveau.
+Chaque morceau du catalogue a un niveau (`level` dans `src/listes-de-base.json`), estimé pour un groupe d’amis français : 1 incontournable, 2 connu, 3 pointu. Pour une catégorie de passionnés comme la K-pop, le niveau vise quelqu’un qui aime ce style. **Facile** ne garde que le niveau 1, **Normal** (par défaut) les niveaux 1 et 2, **Difficile** les niveaux 2 et 3, **Tout** ne trie rien. Le choix se fait à la création, et au moment de changer les catégories. En soirée, chaque manche a sa difficulté. Les listes du groupe ne sont pas classées et sont jouées en entier. Tout nouveau morceau du catalogue doit avoir un niveau. Pendant la partie, la difficulté du morceau est affichée à côté de sa catégorie.
 
 ## Buzzer automatique
 
@@ -37,7 +37,7 @@ La dictée est facultative et utilise la reconnaissance vocale du navigateur, qu
 
 ## Signaler un extrait
 
-Pendant le jeu ou la révélation, sélectionne « Signaler l’extrait », puis le motif. Le signalement ne modifie ni la lecture ni les scores. Le créateur voit les motifs en direct. Chaque participant peut signaler une fois par passage.
+Pendant le jeu ou la révélation, sélectionne « Signaler l’extrait », puis le motif. Le signalement ne modifie ni la lecture ni les scores. Le créateur voit les motifs en direct. Chaque participant peut signaler une fois par passage. Les motifs « Trop dur » et « Trop facile » donnent un avis sur la difficulté du morceau.
 
 Les retours sur les créations du groupe sont disponibles dans « Mes listes de musiques » sous « Extraits signalés ». Le lien « Vérifier l’extrait » permet de retrouver la fiche. Les 150 derniers extraits distincts sont conservés par groupe jusqu’à leur traitement.
 
@@ -45,9 +45,9 @@ Les retours sur les créations du groupe sont disponibles dans « Mes listes de 
 
 Pour une demande de maintenance après une soirée, lancer `node scripts/reports.mjs`. Cette commande rapproche les compteurs de production du catalogue local et classe les extraits par nombre de retours. Si le réseau local est indisponible, lire [les compteurs anonymes](https://blindtest.chauseth.workers.dev/api/catalog/reports) dans le navigateur, puis passer leur JSON à `node scripts/reports.mjs fichier.json`.
 
-L’API publique renvoie uniquement des références et des compteurs par motif et sortie sonore. Les champs `silent`, `strange` et `timing` correspondent à « Pas de son », « Extrait étrange » et « Mauvais timing ». Les compteurs survivent à la suppression de la partie. Ils n’incluent ni code de groupe, ni pseudo, ni titre, ni lien vidéo.
+L’API publique renvoie uniquement des références et des compteurs par motif et sortie sonore. Les champs `silent`, `strange` et `timing` correspondent à « Pas de son », « Extrait étrange » et « Mauvais timing ». Les avis sur la difficulté sont comptés avec le niveau du morceau à ce moment-là : `hard-2` veut dire « Trop dur » pour un morceau de niveau 2, `easy-3` « Trop facile » pour un niveau 3. Ils ne sont pas rattachés à une sortie sonore. Les compteurs survivent à la suppression de la partie. Ils n’incluent ni code de groupe, ni pseudo, ni titre, ni lien vidéo.
 
-Vérifier les fiches concernées dans `src/listes-de-base.json` avant toute correction. Un même extrait peut apparaître dans plusieurs thèmes. Un changement de vidéo, de début ou de fin ouvre automatiquement une nouvelle série de compteurs. Pour une autre correction vérifiée, incrémenter `revision` sur la fiche. Les retours des anciennes versions sont comptés séparément. Ne pas écarter un retour sans vérification.
+Vérifier les fiches concernées dans `src/listes-de-base.json` avant toute correction. Pour la difficulté, la commande liste à part les morceaux `aReclasser`, avec le niveau proposé : il suffit de corriger `level`, et les avis donnés à l’ancien niveau ne comptent plus. Un même extrait peut apparaître dans plusieurs thèmes. Un changement de vidéo, de début ou de fin ouvre automatiquement une nouvelle série de compteurs. Pour une autre correction vérifiée, incrémenter `revision` sur la fiche. Les retours des anciennes versions sont comptés séparément. Ne pas écarter un retour sans vérification.
 
 ## Mettre en ligne (gratuit)
 

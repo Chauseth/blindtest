@@ -412,6 +412,16 @@ input.edit.title { font-size: 1.5rem; font-weight: 800; font-stretch: 85%; }
 .programme { display: grid; padding: .6rem .9rem; border-left: 4px solid var(--action); overflow-wrap: anywhere; }
 .programme small { font-weight: 700; color: var(--soft); }
 .programme.now b { font-size: 1.3em; font-weight: 800; line-height: 1.2; }
+.level {
+  display: inline-flex; align-items: center; gap: .4rem; margin-left: .35rem; padding: .15rem .6rem; vertical-align: middle;
+  border: 1px solid var(--line); border-radius: 2rem; background: var(--card); font-size: max(.85rem, .65em); font-weight: 700; white-space: nowrap;
+}
+.level .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.level > i { display: inline-flex; align-items: flex-end; gap: 2px; }
+.level i i { width: 4px; height: 6px; border-radius: 1px; background: currentColor; opacity: .25; }
+.level i i:nth-child(2) { height: 9px; }
+.level i i:nth-child(3) { height: 12px; }
+.level i i.on { opacity: 1; }
 .offline { color: #20181c; }
 @media (max-width: 520px) {
   .library-tools { grid-template-columns: minmax(0, 1fr); }
