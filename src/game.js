@@ -906,6 +906,8 @@ export function view(state, { role, owner = false, playerId = null }, online = [
     // Hors soirée : les catégories choisies à la création, et celle du morceau en cours.
     themes: track?.added ? [] : state.themes || [],
     theme: track && !track.added ? state.themes?.[state.themeIds?.indexOf(state.sources?.[state.idx])] : undefined,
+    // Difficulté du morceau en cours, seulement s'il vient du catalogue.
+    level: track && !track.added && state.phase !== 'finished' ? state.levels?.[state.idx] || undefined : undefined,
     upcoming: upcoming ? { ...upcoming, number: state.plan.indexOf(upcoming) + 1 } : undefined,
     tries: revealed && state.mode === 'auto' && state.paid ? showTries(state) : undefined,
     contested: revealed && contested(state),

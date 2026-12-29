@@ -384,7 +384,14 @@ async function leaving() {
   await owner.button('Lancer la partie à 2').click();
   await owner.locator('.buzzer:enabled').waitFor();
   const shown = await Promise.all([owner, rival, tv].map((page) => page.locator('.programme').textContent()));
-  assert.match(shown[0], /^Catégorie\s*(Années 80|Années 90|Rock|Disco et dance des années 90)$/);
+  assert.match(shown[0], /^Catégorie\s*(Années 80|Années 90|Rock|Disco et dance des années 90) Difficulté : (Facile|Normal|Difficile)$/);
+  await rival.button('Signaler l’extrait').click();
+  await rival.shot('signaler-ordinateur');
+  await rival.button('Annuler').click();
+  await owner.button('Signaler l’extrait').click();
+  await owner.shot('signaler-telephone');
+  await owner.button('Trop dur').click();
+  await owner.getByText('Signalé · Trop dur').waitFor();
   assert.ok(shown.every((text) => text === shown[0]), 'même catégorie sur tous les écrans');
   await Promise.all([owner.shot('theme-telephone'), rival.shot('theme-ordinateur'), tv.shot('theme-tele')]);
   await owner.button('Revenir à l’accueil').click();

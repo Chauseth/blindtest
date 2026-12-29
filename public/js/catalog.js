@@ -7,6 +7,8 @@ export const difficulties = {
   hard: ['Difficile', 'Sans les incontournables, avec des morceaux pointus.', [2, 3]],
   all: ['Tout', 'Tout le catalogue, des incontournables aux plus pointus.', [1, 2, 3]],
 };
+/** Nom du niveau d'un morceau, affiché pendant qu'il passe. */
+export const levelNames = [, 'Facile', 'Normal', 'Difficile'];
 /** Les listes du groupe ne sont pas classées : leurs morceaux passent à toutes les difficultés. */
 export const suits = (track, difficulty) => !track.level || !difficulties[difficulty] || difficulties[difficulty][2].includes(track.level);
 export const formats = {
@@ -18,4 +20,8 @@ export const reportReasons = {
   silent: 'Pas de son',
   strange: 'Extrait étrange',
   timing: 'Mauvais timing',
+  hard: 'Trop dur',
+  easy: 'Trop facile',
 };
+/** Ces motifs jugent le classement du morceau, pas la qualité de l'extrait. */
+export const levelReasons = ['hard', 'easy'];

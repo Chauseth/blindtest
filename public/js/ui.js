@@ -2,7 +2,7 @@ import { html, useEffect, useRef, useState } from '/vendor/preact-htm.js';
 import qrcode from '/vendor/qrcode.js';
 import { connect } from './net.js';
 import { play } from './sound.js';
-import { formats, rules, reportReasons } from './catalog.js';
+import { formats, rules, reportReasons, levelNames, levelReasons } from './catalog.js';
 import { Player } from './youtube.js';
 import { warmup } from './store.js';
 import { ChangeThemes } from './themes.js';
@@ -274,6 +274,7 @@ function ReportMenu({ report, idx, send, online, error }) {
     setNotice('');
     setPending(true);
   }
+  const choices = (reasons) => reasons.map((reason) => html`<button class="btn" type="button" disabled=${!online} onClick=${() => submit(reason)}>${reportReasons[reason]}</button>`);
   return html`<div class="report">
     ${report.reason ? html`<small class="sent" role="status">✓ Signalé · ${reportReasons[report.reason]}</small>` : html`
       <button type="button" class="flag" disabled=${!online || pending} aria-haspopup="dialog" onClick=${() => dialog.current.showModal()}>
@@ -284,7 +285,8 @@ function ReportMenu({ report, idx, send, online, error }) {
       <dialog ref=${dialog} aria-labelledby="report-title">
         <h2 id="report-title">Quel est le problème ?</h2>
         <p class="hint">Morceau ${idx + 1} · La partie continue.</p>
-        ${Object.entries(reportReasons).map(([reason, name]) => html`<button class="btn" type="button" disabled=${!online} onClick=${() => submit(reason)}>${name}</button>`)}
+        ${choices(Object.keys(reportReasons).filter((reason) => !levelReasons.includes(reason)))}
+        <div class="formats">${choices(levelReasons)}</div>
         <button class="btn quiet" type="button" onClick=${() => dialog.current.close()}>Annuler</button>
       </dialog>`}
     ${report.reasons?.length > (report.reason ? 1 : 0) && html`<small class="reports-live" role="status">${reasonSummary(counts)}</small>`}
@@ -314,11 +316,14 @@ export function Intro({ state, now }) {
 
 export const Upcoming = ({ state }) => state.upcoming && html`<p class="programme"><small>Ensuite, manche ${state.upcoming.number} · ${roundMode(state, state.upcoming)}</small><b>${state.upcoming.name}</b></p>`;
 
+/** Difficulté du morceau en cours. Les morceaux des listes du groupe n'en ont pas. */
+const Level = ({ level }) => level && html` <span class="level"><span class="sr">Difficulté : </span>${levelNames[level]}<i aria-hidden="true">${[1, 2, 3].map((n) => html`<i class=${n <= level ? 'on' : ''}></i>`)}</i></span>`;
+
 /** Les catégories de la partie dans la salle d'attente, puis celle du morceau en cours. Une partie plus ancienne ne la connaît pas : la liste reste, abrégée. */
 function Themes({ state }) {
   const { themes = [], theme, phase } = state;
   if (!themes.length || phase === 'finished') return null;
-  if (theme) return html`<div class="programme now" role="status"><small>Catégorie</small><b>${theme}</b></div>`;
+  if (theme) return html`<div class="programme now" role="status"><small>Catégorie</small><b>${theme}<${Level} level=${state.level} /></b></div>`;
   const short = phase !== 'lobby' && themes.length > 3;
   return html`<div class="programme"><small>${themes.length > 1 ? `${themes.length} catégories mélangées` : 'Catégorie'}</small>
     <b>${short ? `${themes.slice(0, 2).join(', ')} et ${themes.length - 2} autres` : themes.join(', ')}</b></div>`;
@@ -330,7 +335,7 @@ export function Round({ state }) {
   if (state.phase === 'lobby' && state.plan?.length) return html`<ol class="programme plan">${state.plan.map((x) => html`<li><b>${x.name}</b><small>${roundMode(state, x)}</small></li>`)}</ol>`;
   if (!r || state.phase === 'finished') return null;
   return html`<div class="programme now" role="status"><small>Manche ${r.number}/${r.total} · ${roundMode(state, r)}</small>
-    <b>${r.name} · ${state.idx - r.start + 1}/${r.count}</b></div>`;
+    <b>${r.name} · ${state.idx - r.start + 1}/${r.count}<${Level} level=${state.level} /></b></div>`;
 }
 
 const PARTS = { title: 'Titre', artist: 'Artiste' };
