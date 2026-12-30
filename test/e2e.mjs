@@ -532,8 +532,96 @@ async function evening() {
   await host.waitForFunction(() => window.yt?.state === 1);
 }
 
+/** Créée et pilotée au téléphone, affichée et sonorisée par la télé : sans animateur, puis avec. */
+async function television() {
+  const owner = await phone('pilote');
+  const tv = await device('tele-pilotee', { viewport: { width: 1280, height: 720 } });
+  const connect = async (code) => {
+    await tv.goto(BASE);
+    await tv.getByRole('link', { name: 'Utiliser cet écran comme télé' }).click();
+    await tv.getByLabel('Code affiché sur le téléphone').fill(code.toLowerCase());
+    if (!connect.done) await tv.shot('tele-code');
+    connect.done = true;
+    await tv.button('Afficher la partie sur cet écran').click();
+    await waitText(owner, 'Télé connectée');
+  };
+  const quiet = (page) => page.evaluate(() => !window.yt || window.yt.muted);
+  const sounding = (page) => page.waitForFunction(() => window.yt?.state === 1 && !window.yt.muted);
+
+  await owner.goto(`${BASE}/creer?format=quick`);
+  await owner.getByText('Réponses libres', { exact: true }).click();
+  await owner.getByText('Sur une télé').click();
+  await owner.shot('tele-creation');
+  await owner.button('Créer la partie').click();
+  await owner.getByLabel('Ton pseudo').fill('Alex');
+  await owner.button(/Entrer/).click();
+  await waitText(owner, 'Connecte la télé');
+  assert.ok(await owner.button('En attente de la télé…').isDisabled());
+  await owner.shot('tele-attente');
+  const wide = await owner.evaluate(() => document.documentElement.scrollWidth);
+  assert.ok(wide <= 390, `débordement salon ${wide}`);
+  const code = owner.url().split('/').pop();
+  await connect(code);
+  const friend = await phone('invite');
+  await enter(friend, code, 'Lou');
+  assert.equal(await friend.locator('.tv-setup').count(), 0, 'le guide ne concerne que le créateur');
+  await Promise.all([owner.shot('tele-connectee'), tv.shot('tele-salon')]);
+  await owner.button('Lancer la partie à 2').tap();
+  await sounding(tv);
+  assert.equal(await owner.evaluate(() => !!window.yt), false);
+  assert.equal(await tv.button('Pause').count(), 0, 'pas de commandes sur la télé');
+  await Promise.all([owner.shot('tele-partie-telephone'), tv.shot('tele-partie')]);
+  await owner.button('Pause').tap();
+  await tv.waitForFunction(() => window.yt.state === 2);
+  await owner.button('Reprendre').tap();
+  await sounding(tv);
+  await owner.getByLabel('Volume de la télé').fill('35');
+  await tv.waitForFunction(() => window.yt.vol === 35);
+  // La télé se recharge : la partie attend, puis reprend depuis le téléphone.
+  await tv.goto('about:blank');
+  await waitText(owner, 'Aucune télé connectée');
+  await owner.button('Reprendre').waitFor();
+  await owner.shot('tele-perdue');
+  await tv.goto(`${BASE}/ecran/${code}`);
+  await owner.locator('.alert').waitFor({ state: 'detached' });
+  await owner.button('Reprendre').tap();
+  await sounding(tv);
+  await owner.button('Passer').tap();
+  await owner.button('Voter pour passer').tap();
+  await friend.button('Passer aussi').tap();
+  await owner.button('Morceau suivant').tap();
+  await waitText(tv, 'Morceau 2 sur');
+  await owner.button('Terminer').tap();
+  await owner.button('Rejouer').waitFor();
+
+  await owner.goto(`${BASE}/creer`);
+  await owner.getByText('Animateur', { exact: true }).click();
+  await owner.getByText('Sur une télé').click();
+  await owner.button('Continuer').click();
+  await owner.getByLabel(/^Rock/).check();
+  await owner.button('Continuer').click();
+  await owner.button('Continuer').click();
+  await owner.button('Créer la partie').click();
+  await owner.waitForURL('**/animer/*');
+  const second = owner.url().split('/').pop();
+  await connect(second);
+  await enter(friend, second, 'Lou', 'Les Rouges');
+  await owner.button('Commencer la partie').click();
+  await owner.button('Lecture').click();
+  await sounding(tv);
+  assert.ok(await quiet(owner), 'l’animateur suit sans le son');
+  await owner.shot('tele-animateur');
+  await friend.button('Buzz').tap();
+  await tv.waitForFunction(() => window.yt.state === 2);
+  await owner.button('Faux').click();
+  await sounding(tv);
+  await owner.getByLabel('D’où sort la musique ?').selectOption('main');
+  await sounding(owner);
+  assert.equal(await tv.locator('iframe').count(), 0, 'la télé se tait');
+}
+
 const only = process.env.ONLY?.split(',');
-const games = Object.entries({ hosted, auto, blocked, ready, buzzer, leaving, voting, rematch, evening }).filter(([name]) => !only || only.includes(name));
+const games = Object.entries({ hosted, auto, blocked, ready, buzzer, leaving, voting, rematch, evening, television }).filter(([name]) => !only || only.includes(name));
 const results = await Promise.allSettled(games.map(([, play]) => play()));
 for (const [name, page] of pages) if (await page.evaluate(() => window.RELOADED)) errors.push(`${name}: lecteur rechargé en cours de partie`);
 // On ne laisse pas de listes d'essai derrière soi, surtout sur un vrai site.
@@ -542,7 +630,7 @@ await Promise.all(listPages.map((page) => page.evaluate(async () => {
   for (const list of await (await fetch(base)).json()) await fetch(`${base}/${list.id}?version=${list.updated}`, { method: 'DELETE' });
 }).catch(() => {})));
 await browser.close();
-const names = { hosted: 'animée', auto: 'sans animateur', blocked: 'son bloqué', ready: 'listes toutes prêtes', buzzer: 'au buzzer automatique', leaving: 'quittée puis reprise', voting: 'avec vote pour passer', rematch: 'rejouée sur d’autres catégories', evening: 'de soirée aux manches changées' };
+const names = { hosted: 'animée', auto: 'sans animateur', blocked: 'son bloqué', ready: 'listes toutes prêtes', buzzer: 'au buzzer automatique', leaving: 'quittée puis reprise', voting: 'avec vote pour passer', rematch: 'rejouée sur d’autres catégories', evening: 'de soirée aux manches changées', television: 'sur la télé, pilotée au téléphone' };
 games.forEach(([name], i) => console.log(results[i].status === 'fulfilled' ? `ok  partie ${names[name]}` : `KO  partie ${names[name]}\n${results[i].reason.stack}`));
 if (errors.length) console.log('Erreurs de page :', errors);
 process.exit(errors.length || results.some((r) => r.status === 'rejected') ? 1 : 0);

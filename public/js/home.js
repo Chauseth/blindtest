@@ -34,6 +34,7 @@ export function Home() {
       <div class="formats"><${Link} to="/creer?format=quick" class="btn">Partie rapide<//><${Link} to="/creer?format=party" class="btn main">Mode Soirée<//></div>
       <${Link} to="/creer" class="btn wide">Partie personnalisée<//>
       <${Link} to="/listes" class="btn wide">Mes listes de musiques<//>
+      <${Link} to="/tv" class="btn quiet">Utiliser cet écran comme télé<//>
     </nav>
   </main>`;
 }
@@ -113,7 +114,7 @@ export function Create() {
       });
       save();
       setOwnerToken(code, token);
-      go(auto ? (sound === 'phones' ? `/${code}` : `/ecran/${code}`) : `/animer/${code}`, true);
+      go(auto ? (sound === 'main' ? `/ecran/${code}` : `/${code}`) : `/animer/${code}`, true);
     } catch (err) { setError(err.message); setBusy(false); }
   }
   const teamChoice = html`<fieldset><legend>Joueurs</legend>
@@ -122,6 +123,7 @@ export function Create() {
   </fieldset>`;
   const audio = html`<fieldset><legend>Où écouter ?</legend><div class="choices">
     <${Choice} name="sound" value="main" current=${sound} set=${(sound) => set({ sound })} title="Sur cet écran" text=${auto ? 'Écran commun, chacun joue sur son téléphone.' : 'Le son sort chez l’animateur.'} />
+    <${Choice} name="sound" value="tv" current=${sound} set=${(sound) => set({ sound })} title="Sur une télé" text=${`La télé affiche la partie et joue la musique. Tu ${auto ? 'joues et pilotes' : 'animes'} depuis cet appareil.`} />
     <${Choice} name="sound" value="phones" current=${sound} set=${(sound) => set({ sound })} title="De chaque téléphone" text="Pour jouer à distance." />
   </div></fieldset>`;
   const timeChoice = html`<${Stepper} label="Temps pour répondre après un buzz" value=${answerTime} set=${(answerTime) => set({ answerTime })} min=${5} max=${30} step=${5} unit=" s" />`;
@@ -172,7 +174,7 @@ export function Create() {
           <${Stepper} label="Points pour l’artiste" value=${artist} set=${(artist) => set({ artist })} />
         </details>
       ` : html`<section class="round-card"><h2>Au programme</h2>
-        <p>${!auto ? formats.host[0] : party ? 'Sans animateur' : formats[answer][0]}${buzzing ? ` (${answerTime} s pour répondre)` : ''} · ${teams ? teams + ' équipes' : 'Chacun pour soi'} · ${sound === 'main' ? 'Écran commun' : 'Téléphones'}</p>
+        <p>${!auto ? formats.host[0] : party ? 'Sans animateur' : formats[answer][0]}${buzzing ? ` (${answerTime} s pour répondre)` : ''} · ${teams ? teams + ' équipes' : 'Chacun pour soi'} · ${{ main: auto ? 'Écran commun' : 'Son chez l’animateur', tv: 'Son sur la télé' }[sound] || 'Son sur les téléphones'}</p>
         ${party ? rounds.map((r, i) => html`<p>${i+1}. <b>${find(r.id)?.name}</b> · ${auto ? `${formats[r.answer === 'buzz' ? 'buzz' : 'free'][0]} · ` : ''}${rules[r.rule]} · ${find(r.id)?.levels ? `${difficulties[difficultyOf(r)][0]} · ` : ''}${songs(Math.min(r.count, sizeOf(r)))}</p>`) : html`<p>${chosen.map((l) => l.name).join(' • ') || 'Ajout en direct'}</p>${chosen.some((l) => l.levels) && html`<p>Difficulté : ${difficulties[difficulty][0].toLowerCase()}</p>`}`}
         <button type="button" class="btn" onClick=${() => save(':fav') && setFavorite(config)}>${favorite === config ? 'Favori enregistré' : 'Enregistrer comme favori'}</button>
       </section>`}

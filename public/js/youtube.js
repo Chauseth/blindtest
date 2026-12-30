@@ -110,6 +110,7 @@ export class Player {
   /**
    * want : { videoId, pos, at, together } où « at » est l'heure serveur de départ, ou null si en pause,
    * et « together » indique que plusieurs appareils jouent la même musique et doivent rester calés.
+   * « quiet » : la musique sort d'un autre appareil, celui-ci ne fait que suivre, sans le son.
    * « delay » est le retard du casque ou de l'enceinte (en ms) : tout est joué d'autant plus tôt.
    */
   sync(want) {
@@ -163,7 +164,7 @@ export class Player {
     }
     const playing = this.shouldPlay();
     // Avant l'heure, la vidéo se charge en silence : au départ, il n'y a plus rien à attendre du réseau.
-    this.silence(!playing);
+    this.silence(!playing || !!want.quiet);
     if (this.loaded !== want.videoId) {
       this.loaded = want.videoId;
       this.asked = 0;

@@ -84,11 +84,11 @@ export const Gone = ({ code }) => html`
     <${Link} to="/" class="btn main">Retour à l’accueil<//>
   </main>`;
 
-export function useYouTube(state, now, { volume = 80, delay = 0, onBroken, send } = {}) {
+export function useYouTube(state, now, { volume = 80, delay = 0, quiet = false, onBroken, send } = {}) {
   const player = useRef(null);
   const latest = useRef({});
   latest.current = {
-    play: state?.play ? { ...state.play, together: state.sound === 'phones', delay: state.sound === 'phones' ? delay : 0 } : null,
+    play: state?.play ? { ...state.play, together: state.sound === 'phones', delay: state.sound === 'phones' ? delay : 0, quiet } : null,
     volume, onBroken, send, idx: state?.idx,
   };
   const [blocked, setBlocked] = useState(false);
@@ -112,7 +112,7 @@ export function useYouTube(state, now, { volume = 80, delay = 0, onBroken, send 
     });
     player.current?.sync(latest.current.play);
   }).current;
-  useEffect(() => { player.current?.sync(latest.current.play); }, [state?.play?.videoId, state?.play?.pos, state?.play?.at, state?.idx, state?.sound, delay]);
+  useEffect(() => { player.current?.sync(latest.current.play); }, [state?.play?.videoId, state?.play?.pos, state?.play?.at, state?.idx, state?.sound, delay, quiet]);
   useEffect(() => { player.current?.setVolume(volume); }, [volume]);
   // Premier toucher : on relance nous-mêmes. S'il ne suffit pas, le suivant ira droit au lecteur.
   const retry = () => { setTried(true); player.current?.retry(); };
@@ -124,17 +124,20 @@ export function useYouTube(state, now, { volume = 80, delay = 0, onBroken, send 
   return { box, player, blocked, tried, retry, offline, sound, bad: bad && bad === state?.play?.videoId };
 }
 
+/** Sur une télé, le bouton du son est déjà sélectionné : un appui sur OK suffit. */
+const grab = (el) => el?.focus();
+
 /**
  * Lecteur caché derrière un disque. Une iframe déplacée dans la page se recharge et perd sa vidéo :
  * il faut donc le placer dans un « slot » à lui, dont les voisins ne changent jamais.
  * Si le navigateur bloque le son, un toucher relance la lecture ; en dernier recours il traverse le disque jusqu'au lecteur.
  */
-export const Disc = ({ yt, spinning, show }) => html`
+export const Disc = ({ yt, spinning, show, focus }) => html`
   <div class=${`disc-box ${show ? 'show' : ''} ${yt.blocked ? 'blocked' : ''} ${yt.tried ? 'through' : ''}`}>
     <div class="yt" ref=${yt.box}></div>
     <div class="veil" aria-hidden=${!yt.blocked}>
       <div class=${`disc ${spinning ? 'spin' : ''}`}></div>
-      ${yt.blocked && (yt.tried ? html`<strong>Touche encore une fois</strong>` : html`<button onClick=${yt.retry}>Touche ici pour activer le son</button>`)}
+      ${yt.blocked && (yt.tried ? html`<strong>Touche encore une fois</strong>` : html`<button ref=${focus ? grab : undefined} onClick=${yt.retry}>Touche ici pour activer le son</button>`)}
     </div>
   </div>
   ${yt.offline && html`<p class="alert">YouTube ne se charge pas sur cet appareil. Vérifie le réseau ou le bloqueur de pub.</p>`}`;
@@ -169,6 +172,26 @@ export const Invite = ({ code, big }) => html`
       ${!big && html`<${Copy} text=${joinUrl(code)}>Copier le lien d’invitation<//>`}
     </div>
   </section>`;
+
+/** Comment ouvrir la partie sur une télé, puis la confirmation qu'elle est bien là. */
+export function TvSetup({ state, children }) {
+  if (state.screen) return html`<section class="tv-setup on" role="status"><h2><i aria-hidden="true">✓</i> Télé connectée</h2>
+    <p>La musique sortira de la télé. Garde ce téléphone pour piloter la partie.</p></section>`;
+  const steps = html`<ol><li>Sur la télé, ouvre le navigateur et va sur <b>${location.host}/tv</b></li><li>Entre le code <b class="mini">${state.code}</b></li></ol>${children}`;
+  // La musique sort des téléphones : la télé n'est qu'un plus.
+  if (state.screen === undefined) return html`<details class="tv-setup"><summary>Afficher aussi sur une télé</summary>${steps}</details>`;
+  return html`<section class="tv-setup"><h2>Connecte la télé</h2>${steps}</section>`;
+}
+
+export const TvLost = ({ state }) => state.screen === false && html`<p class="alert" role="alert">Aucune télé connectée, donc pas de musique. Ouvre <b>${location.host}/tv</b> sur la télé, avec le code <b>${state.code}</b>, puis reprends la partie.</p>`;
+
+/** Volume de l'écran qui joue la musique, réglable à distance. */
+export function TvVolume({ state, send, label = 'Volume de la télé' }) {
+  const [drag, setDrag] = useState(null);
+  if (!state.screen) return null;
+  return html`<label class="tv-volume">${label} <input type="range" min="0" max="100" step="5" value=${drag ?? state.volume}
+    onInput=${(e) => setDrag(+e.target.value)} onChange=${(e) => { send({ t: 'volume', volume: +e.target.value }); setDrag(null); }} /></label>`;
+}
 
 /** Classement : les équipes, puis les joueurs sans équipe. */
 export function ranking(state) {
@@ -408,26 +431,26 @@ function Skip({ state, send }) {
   </div>`;
 }
 
-export function AutoControls({ state, send }) {
+export function AutoControls({ state, send, volume }) {
   const { phase, owner } = state;
   const review = phase === 'reveal' && html`${state.last?.kind === 'skip' && html`<p class="wait" role="status">Morceau passé par vote.</p>`}<${Review} state=${state} send=${send} />`;
   const skip = phase === 'playing' && !state.paused && state.skip && html`<${Skip} key=${state.idx} state=${state} send=${send} />`;
   if (!owner) return html`${review}${skip && html`<div class="controls">${skip}</div>`}${phase === 'reveal' && state.paused && !state.contested && html`<p class="wait" role="status">En pause, le créateur relancera la partie.</p>`}`;
   const act = (t) => () => send({ t });
-  const sound = owner && html`<label class="check"><input type="checkbox" checked=${state.sound === 'phones'} onChange=${(e) => send({ t: 'sound', sound: e.target.checked ? 'phones' : 'main' })} /> Jouer la musique sur les téléphones</label>`;
+  const sound = owner && html`<label class="check"><input type="checkbox" checked=${state.sound === 'phones'} onChange=${(e) => send({ t: 'sound', sound: e.target.checked ? 'phones' : 'main' })} /> Jouer la musique sur les téléphones</label><${TvVolume} state=${state} send=${send} label=${volume} />`;
   if (phase === 'lobby') {
     const n = state.players.filter((p) => p.online).length;
     return html`<div class="controls">
       ${owner && state.teams.length > 0 && n > 0 && html`<button class="btn" onClick=${act('draw')}>Tirer les équipes au sort</button>`}
       <${ChangeThemes} state=${state} send=${send} />
-      <button class="btn main" disabled=${!n} onClick=${act('start')}>${n ? `Lancer la partie à ${n}` : 'En attente de joueurs…'}</button>
+      <button class="btn main" disabled=${!n || state.screen === false} onClick=${act('start')}>${!n ? 'En attente de joueurs…' : state.screen === false ? 'En attente de la télé…' : `Lancer la partie à ${n}`}</button>
     </div>${sound}`;
   }
   if (phase === 'finished') {
-    return html`<div class="controls">${owner && html`<button class="btn" onClick=${act('lobby')}>Changer les équipes</button>`}<${ChangeThemes} state=${state} send=${send} /><button class="btn main" onClick=${act('start')}>Rejouer</button></div>`;
+    return html`<${TvLost} state=${state} /><div class="controls">${owner && html`<button class="btn" onClick=${act('lobby')}>Changer les équipes</button>`}<${ChangeThemes} state=${state} send=${send} /><button class="btn main" onClick=${act('start')}>Rejouer</button></div>`;
   }
   const pending = state.contested;
-  return html`${review}<div class="controls">
+  return html`${review}<${TvLost} state=${state} /><div class="controls">
     ${(phase === 'playing' || (phase === 'reveal' && !pending)) && (state.paused
       ? html`<button class="btn main" onClick=${act('play')}>Reprendre</button>`
       : html`<button class="btn" onClick=${act('pause')}>Pause</button>`)}

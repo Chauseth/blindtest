@@ -11,7 +11,7 @@ Trois façons de jouer :
 - **Réponses libres** : tout le monde écrit en même temps, avec correction automatique.
 
 1. **Partie rapide** permet de choisir un thème, le nombre de morceaux et les équipes. La correction est automatique.
-2. **Partie personnalisée** permet de jouer au buzzer avec un animateur ou de saisir les réponses sur son téléphone. Choisis l’écran commun ou les téléphones pour diffuser le son.
+2. **Partie personnalisée** permet de jouer au buzzer avec un animateur ou de saisir les réponses sur son téléphone. Choisis l’écran commun, une télé ou les téléphones pour diffuser le son.
 3. **Mode Soirée** enchaîne de deux à dix manches avec des thèmes et des règles différents. Le code, les équipes et le classement restent les mêmes. Sans animateur, chaque manche se joue au choix en réponses libres ou au buzzer automatique. Une vidéo ne revient pas deux fois dans la soirée. Deux sélections qui se recoupent peuvent raccourcir une manche.
 4. **Mes listes** regroupe les créations du groupe. Les personnes qui connaissent le code du groupe peuvent les consulter et les modifier. Le catalogue intégré est séparé. Seuls les thèmes et leurs tailles sont affichés, y compris pour les anciennes copies intégrées.
 5. Les amis rejoignent avec le QR code ou le code à quatre lettres. Les joueurs sans équipe sont répartis au départ. En cours de jeu, les nouveaux arrivants doivent choisir une équipe.
@@ -34,6 +34,14 @@ Le joueur qui a buzzé a 15 secondes pour répondre (réglable de 5 à 30), avec
 Après une erreur ou un temps écoulé, le joueur ou son équipe est bloqué 5 secondes, ou jusqu’à ce qu’une autre équipe se trompe. Personne n’est bloqué s’il n’y a pas d’autre équipe connectée. Un joueur déconnecté pendant son tour a 5 secondes pour revenir.
 
 La dictée est facultative et utilise la reconnaissance vocale du navigateur, qui peut envoyer la voix à son fournisseur. Blindtest n’enregistre aucun son et ne reçoit que le texte validé. Sur ordinateur (Chrome, Edge et Firefox récents), le micro est autorisé une seule fois, puis gardé en sourdine entre deux réponses. Le joueur choisit l’appareil dans le salon ou entre deux buzz. Firefox télécharge d’abord un module de dictée, chargé dès le buzz avec le micro coupé. Une réponse qui sonne comme la bonne (« Winks » pour « Winx ») est acceptée, sauf en tolérance stricte. Sans reconnaissance vocale (Firefox sur Android par exemple), la réponse s’écrit au clavier.
+
+## Jouer sur une télé en pilotant depuis son téléphone
+
+1. Crée la partie sur ton téléphone et choisis **Sur une télé** à la question « Où écouter ? ».
+2. Dans le navigateur de la télé, ouvre l’adresse du site suivie de `/tv`, puis entre le code à quatre lettres.
+3. Ton téléphone affiche « Télé connectée » : lance la partie, mets en pause, passe et règle le volume de la télé depuis là.
+
+La télé affiche la partie et joue la musique, sans aucune commande. Si plusieurs écrans sont ouverts, un seul joue le son. Si la télé se déconnecte, la partie se met en pause. Avec un animateur, le titre reste sur son téléphone.
 
 ## Signaler un extrait
 

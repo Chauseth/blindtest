@@ -112,7 +112,7 @@ input[type=checkbox], input[type=radio] { accent-color: var(--ink); width: 1.25r
 fieldset { border: 0; display: grid; gap: .7rem; min-width: 0; }
 legend { font-weight: 800; font-size: 1.2rem; padding: 0; margin-bottom: .6rem; }
 
-.home { min-height: 100dvh; background: var(--sun); display: grid; align-content: center; gap: 1.5rem; padding: 2rem max(1.25rem, calc(50vw - 200px)); }
+.home { min-height: 100vh; min-height: 100dvh; background: var(--sun); display: grid; align-content: center; gap: 1.5rem; padding: 2rem max(1.25rem, calc(50vw - 200px)); }
 .home h1 { display: flex; align-items: center; gap: .3em; font-size: clamp(2.75rem, 14vw, 4.25rem); margin-bottom: 1rem; }
 .home form { display: grid; gap: .7rem; }
 .home form label { font-weight: 700; }
@@ -187,7 +187,7 @@ input.title-input { font-size: 1.8rem; font-weight: 800; font-stretch: 85%; back
 .blocked .disc { width: 90px; }
 .disc.spin { animation: spin 2.4s linear infinite; }
 @keyframes spin { to { transform: rotate(1turn); } }
-.volume { display: flex; align-items: center; gap: .6rem; font-size: .95rem; justify-content: center; }
+.volume, .tv-volume { display: flex; align-items: center; gap: .6rem; font-size: .95rem; justify-content: center; }
 
 /* Invitation */
 .invite { display: flex; flex-wrap: wrap; align-items: center; gap: 1.5rem; background: var(--sun); border-radius: var(--r); padding: 1.5rem; }
@@ -211,7 +211,7 @@ input.edit:hover, input.edit:focus { border-color: var(--line) !important; }
 input.edit.title { font-size: 1.5rem; font-weight: 800; font-stretch: 85%; }
 .transport { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr auto; gap: .5rem .8rem; align-items: center; }
 .transport .row { grid-column: 1 / -1; }
-.transport .volume { margin-left: auto; }
+.transport .volume, .transport .tv-volume { margin-left: auto; }
 .time { font-variant-numeric: tabular-nums; }
 .play { min-width: 7.5rem; }
 .judge { background: var(--c); border: 3px solid var(--ink); border-radius: var(--r); padding: 1.25rem; display: grid; gap: 1rem; animation: pop .22s ease-out; }
@@ -330,7 +330,8 @@ input.edit.title { font-size: 1.5rem; font-weight: 800; font-stretch: 85%; }
 .answer h2 { overflow-wrap: anywhere; }
 
 /* Télé */
-.tv { min-height: 100dvh; background: var(--ink); color: #fff; padding: clamp(1rem, 2.5vw, 2.5rem); display: flex; flex-direction: column; font-size: clamp(1.05rem, 1.4vw, 1.6rem); }
+/* « vh » d'abord : les navigateurs des télés plus anciennes ne connaissent pas « dvh ». */
+.tv { min-height: 100vh; min-height: 100dvh; background: var(--ink); color: #fff; padding: clamp(1rem, 2.5vw, 2.5rem); display: flex; flex-direction: column; font-size: clamp(1.05rem, 1.4vw, 1.6rem); }
 .tv > header { display: flex; flex-wrap: wrap; gap: .5rem 2.5rem; align-items: baseline; }
 .tv > header > b { font-size: 1.4em; margin-right: auto; }
 .tv > header span b { letter-spacing: .08em; }
@@ -368,7 +369,7 @@ input.edit.title { font-size: 1.5rem; font-weight: 800; font-stretch: 85%; }
   .track > :nth-child(n + 3) { grid-column: 2; }
   .preview { padding-left: 0; }
   .add { grid-template-columns: 1fr; }
-  .transport .volume { margin-left: 0; }
+  .transport .volume, .transport .tv-volume { margin-left: 0; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
@@ -650,3 +651,15 @@ button.part { min-height: 44px; }
 .headset output { min-width: 5.5rem; text-align: center; }
 .flash { height: 110px; border-radius: var(--r); border: 1px solid var(--line); background: var(--card); }
 .flash.on { background: var(--action); }
+
+/* Connexion de la télé, sur le téléphone du créateur */
+.tv-setup { width: 100%; display: grid; gap: .6rem; padding: 1rem 1.1rem; border: 2px solid var(--action); border-radius: var(--r); background: var(--card); text-align: left; }
+.tv-setup h2 { font-size: 1.2rem; }
+.tv-setup ol { list-style: decimal; margin: 0; padding-left: 1.4rem; display: grid; gap: .4rem; }
+.tv-setup li b { overflow-wrap: anywhere; }
+.tv-setup .mini { letter-spacing: .12em; }
+.tv-setup.on i { font-style: normal; color: #2fae66; }
+details.tv-setup { display: block; border-width: 1px; border-color: var(--line); padding-block: 0; }
+details.tv-setup summary { min-height: 48px; align-content: center; padding: .7rem 0; font-weight: 700; cursor: pointer; }
+details.tv-setup[open] { padding-bottom: .8rem; }
+.tv-volume input { flex: 0 1 14rem; min-height: 44px; }

@@ -37,6 +37,16 @@ export const cleanTrack = (t) => (t && VIDEO_ID.test(t.videoId) ? {
 } : null);
 export const cleanTracks = (list) => (Array.isArray(list) ? list : []).slice(0, MAX_TRACKS).map(cleanTrack).filter(Boolean);
 
+/**
+ * D'où sort la musique : 'phones' (chaque appareil), 'main' (l'écran commun, ou l'appareil de l'animateur)
+ * ou 'tv' (un écran télé, pendant que l'animateur pilote depuis son téléphone).
+ * Sans animateur, l'écran commun est déjà une télé : 'tv' y revient à 'main'.
+ */
+const soundOf = (mode, sound) => (sound === 'phones' || (sound === 'tv' && mode !== 'auto') ? sound : 'main');
+
+/** La musique sort-elle d'un écran télé, qu'il faut donc avoir connecté ? */
+export const onScreen = (state) => state.sound === (state.mode === 'auto' ? 'main' : 'tv');
+
 const uid = () => crypto.randomUUID().slice(0, 8);
 
 export function shuffle(list) {
@@ -102,7 +112,8 @@ export function createGame({ code, ownerToken, mode, answer, answerTime, sound, 
     code,
     ownerToken,
     mode: mode === 'auto' ? 'auto' : 'host',
-    sound: sound === 'phones' ? 'phones' : 'main',
+    sound: soundOf(mode, sound),
+    volume: 90,
     points: { title: int(points?.title, 0, 100, 1), artist: int(points?.artist, 0, 100, 1) },
     duration: int(duration, 10, 120, 30),
     answer: answer === 'buzz' ? 'buzz' : 'free',
@@ -838,7 +849,10 @@ export function ownerAction(state, msg, now, online = []) {
       state.points = { title: int(msg.title, 0, 100, state.points.title), artist: int(msg.artist, 0, 100, state.points.artist) };
       return true;
     case 'sound':
-      state.sound = msg.sound === 'phones' ? 'phones' : 'main';
+      state.sound = soundOf(state.mode, msg.sound);
+      return true;
+    case 'volume':
+      state.volume = int(msg.volume, 0, 100, 90);
       return true;
     case 'addTracks': {
       if (auto || state.plan?.length) return false;
@@ -873,8 +887,9 @@ const showTries = (state) => state.tries.map(({ playerId, name, text, ok, points
 /**
  * Ce qu'un appareil a le droit de voir. Le titre n'est envoyé qu'à l'animateur
  * ou après la révélation, et l'identifiant YouTube qu'aux appareils qui jouent le son.
+ * `speaker` : cet écran télé est celui qui joue la musique. `screen` : il y en a un de connecté.
  */
-export function view(state, { role, owner = false, playerId = null }, online = []) {
+export function view(state, { role, owner = false, playerId = null, speaker = false, screen = false }, online = []) {
   const host = state.mode === 'host' && role === 'host' && owner;
   const track = state.tracks[state.idx] || null;
   const revealed = state.phase === 'reveal';
@@ -882,7 +897,7 @@ export function view(state, { role, owner = false, playerId = null }, online = [
   const upcoming = revealed && state.plan?.find((r) => r.start === state.idx + 1);
   const hears = host
     || (role === 'player' && state.players[playerId] && state.sound === 'phones')
-    || (role === 'tv' && owner && state.mode === 'auto' && state.sound === 'main');
+    || (role === 'tv' && speaker && onScreen(state));
   const me = state.players[playerId];
   const mine = me && unitOf(state, me);
   const author = reporter(state, { role, owner, playerId });
@@ -897,6 +912,9 @@ export function view(state, { role, owner = false, playerId = null }, online = [
     format,
     answerTime: state.answerTime || 15,
     sound: state.sound,
+    speaker: role === 'tv' && speaker && onScreen(state),
+    screen: onScreen(state) ? screen : undefined,
+    volume: state.volume ?? 90,
     points: state.points,
     duration: state.clipDuration || state.duration,
     round: currentRound(state) ? { ...currentRound(state), number: state.plan.indexOf(currentRound(state)) + 1, total: state.plan.length } : null,

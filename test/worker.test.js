@@ -435,3 +435,81 @@ test('une soirée change ses manches, et une liste jouée dans l’ordre le rest
   assert.deepEqual(hosted.room.game.tracks.map((t) => t.title),['a','b','c']);
   assert.equal(hosted.room.game.secretQueue,false);
 });
+
+/** Une télé, un créateur sur son téléphone et une salle prête à jouer. */
+async function tvRoom(options) {
+  const { call, room } = fixture();
+  await call('rooms','POST',{ listIds:['catalog-rock'], random:true, count:4, ...options });
+  const g = room.game;
+  const { player } = join(g,{ name:'Ana', token:'token-ana-1234567' });
+  const socket = (who) => ({ readyState:1, who, sent:[], deserializeAttachment() { return this.who; }, serializeAttachment(w) { this.who = w; },
+    send(raw) { this.sent.push(JSON.parse(raw)); }, get state() { return this.sent.findLast((m) => m.t === 'state').state; } });
+  const phone = socket({ role: options.mode === 'host' ? 'host' : 'player', owner:true, playerId: options.mode === 'host' ? null : player.id, since:1 });
+  const guest = socket({ role:'player', owner:false, playerId:player.id, since:1 });
+  const tv = socket({ role:'tv', owner:false, playerId:null, since:2 });
+  const tv2 = socket({ role:'tv', owner:false, playerId:null, since:3 });
+  const open = [phone,guest];
+  room.ctx.getWebSockets = () => open;
+  const leave = async (ws) => { ws.readyState = 3; open.splice(open.indexOf(ws),1); await room.left(ws); };
+  const say = (ws,msg) => room.webSocketMessage(ws,JSON.stringify(msg));
+  return { room, g, phone, guest, tv, tv2, open, leave, say };
+}
+
+test('télé sans animateur : elle joue la musique, le téléphone du créateur garde les commandes', async () => {
+  const { room, g, phone, guest, tv, tv2, open, leave, say } = await tvRoom({ mode:'auto', sound:'tv' });
+  assert.equal(g.sound,'main');
+  room.broadcast();
+  assert.equal(phone.state.screen,false);
+  open.push(tv2,tv);
+  await say(phone,{ t:'start' });
+  assert.equal(phone.state.screen,true);
+  assert.equal(tv.state.play.videoId,g.tracks[0].videoId);
+  assert.deepEqual([tv.state.speaker,tv2.state.speaker,tv2.state.play,phone.state.play,guest.state.play],[true,false,null,null,null],'une seule source de son');
+  assert.equal(tv.state.track,null);
+  for (const t of ['pause','next','finish','volume']) await say(tv,{ t, volume:5 });
+  assert.deepEqual([g.idx,g.phase,g.left,g.volume],[0,'playing',null,90],'la télé ne pilote rien');
+  await say(phone,{ t:'volume', volume:40 });
+  assert.equal(tv.state.volume,40);
+  await say(tv2,{ t:'broken', idx:0 });
+  assert.equal(g.idx,0,'seule la télé qui joue signale une vidéo illisible');
+  await say(tv,{ t:'broken', idx:0 });
+  assert.equal(g.idx,1);
+  // Une deuxième télé prend le relais ; sans aucune télé, la partie attend.
+  await leave(tv);
+  assert.deepEqual([g.left,tv2.state.speaker],[null,true]);
+  await leave(tv2);
+  assert.ok(g.left > 0);
+  assert.deepEqual([phone.state.screen,phone.state.paused],[false,true]);
+  tv.readyState = 1; open.push(tv);
+  await say(phone,{ t:'play' });
+  assert.equal(g.left,null);
+  assert.ok(tv.state.play.at);
+  // Musique sur les téléphones : la télé n'est plus qu'un affichage, son départ ne change rien.
+  await say(phone,{ t:'sound', sound:'phones' });
+  assert.deepEqual([tv.state.play,phone.state.screen,!!guest.state.play],[null,undefined,true]);
+  await leave(tv);
+  assert.equal(g.left,null);
+});
+
+test('l’écran du créateur reste prioritaire sur une autre télé', async () => {
+  const { room, tv, tv2, open } = await tvRoom({ mode:'auto', sound:'main' });
+  tv2.who.owner = true;
+  open.push(tv,tv2);
+  room.broadcast();
+  assert.deepEqual([tv.state.speaker,tv2.state.speaker],[false,true]);
+});
+
+test('télé avec animateur : le son change d’appareil, le titre reste chez l’animateur', async () => {
+  const { g, phone, tv, open, leave, say } = await tvRoom({ mode:'host', sound:'tv' });
+  assert.equal(g.sound,'tv');
+  open.push(tv);
+  await say(phone,{ t:'start' });
+  await say(phone,{ t:'play' });
+  assert.ok(tv.state.play.at && phone.state.play.at && phone.state.track.title);
+  assert.equal(tv.state.track,null);
+  await leave(tv);
+  assert.deepEqual([g.play.at,phone.state.screen],[null,false],'la musique attend le retour de la télé');
+  tv.readyState = 1; open.push(tv);
+  await say(phone,{ t:'sound', sound:'main' });
+  assert.deepEqual([tv.state.play,phone.state.screen],[null,undefined]);
+});

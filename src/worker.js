@@ -1,5 +1,5 @@
 import { DurableObject } from 'cloudflare:workers';
-import { away, back, clean, cleanTracks, createGame, draw, drawRounds, suspend, int, join, mayControl, nextDeadline, ownerAction, playerAction, reportTrack, settleSkip, settleStart, soundNews, tick, view } from './game.js';
+import { away, back, clean, cleanTracks, createGame, draw, drawRounds, suspend, int, join, mayControl, nextDeadline, onScreen, ownerAction, playerAction, reportTrack, settleSkip, settleStart, soundNews, tick, view } from './game.js';
 
 import { catalog, summary, clipRef } from './catalog.js';
 import { difficulties, isBase, levelReasons, suits } from '../public/js/catalog.js';
@@ -398,9 +398,10 @@ export class Room extends DurableObject {
     this.ctx.acceptWebSocket(server);
     const token = params.get('token');
     const known = role === 'player' && token && Object.values(this.game.players).find((p) => p.token === token);
-    server.serializeAttachment({ role, owner, playerId: known ? known.id : null });
+    server.serializeAttachment({ role, owner, playerId: known ? known.id : null, since: Date.now() });
     const returned = (known || owner) && back(this.game, known?.id, this.online().length > 0 && this.hasOwner());
-    if (known || returned) this.broadcast();
+    // Le créateur voit tout de suite sur son téléphone que la télé est connectée.
+    if (known || returned || role === 'tv') this.broadcast();
     else this.send(server);
     if (returned) await this.save();
     return new Response(null, { status: 101, webSocket: client });
@@ -422,7 +423,7 @@ export class Room extends DurableObject {
     this.pendingReports.add(request);
     const track = game.tracks[game.idx];
     const listId = game.sources?.[game.idx] || null;
-    const sound = game.sound;
+    const sound = game.sound === 'phones' ? 'phones' : 'main';
     try {
       // Une salle ouverte avant cette évolution ne contient pas encore ses sources.
       if ((listId && isBase({ id: listId })) || (!listId && !game.reportGroup && game.secretQueue)) {
@@ -485,7 +486,8 @@ export class Room extends DurableObject {
     } else {
       const player = this.game.players[who.playerId];
       if (player) changed = playerAction(this.game, player, msg, now, this.online());
-      const control = mayControl(this.game, { owner: who.owner, player }, msg);
+      // La télé qui joue la musique n'a pas les commandes, mais elle seule sait qu'une vidéo est illisible.
+      const control = mayControl(this.game, { owner: who.owner, player }, msg) || (msg.t === 'broken' && ws === this.speaker());
       if (control && msg.t === 'start' && this.game.started && between(this.game)) {
         this.game.started = false;
         await this.redraw();
@@ -520,11 +522,14 @@ export class Room extends DurableObject {
 
   async left(ws) {
     const who = ws.deserializeAttachment();
-    if (!this.game || (!who?.playerId && !who?.owner)) return;
+    if (!this.game || (!who?.playerId && !who?.owner && who?.role !== 'tv')) return;
     const now = Date.now();
     const online = this.online(ws);
     const missing = who.playerId && !online.includes(who.playerId) && away(this.game, who.playerId, now);
-    const stopped = (!online.length || (who.owner && !this.hasOwner(ws))) && suspend(this.game, now);
+    // Plus de télé, plus de musique : on fige la partie, le créateur la reprendra depuis son téléphone.
+    const mute = who.role === 'tv' && onScreen(this.game) && !this.speaker(ws);
+    const stopped = (mute && this.game.mode === 'host' && ownerAction(this.game, { t: 'pause' }, now))
+      || (((who.playerId || who.owner) && !online.length) || (who.owner && !this.hasOwner(ws)) || mute) && suspend(this.game, now);
     const skipped = settleSkip(this.game, now, online);
     const started = settleStart(this.game, now, online);
     if (missing || stopped || skipped || started) await this.save();
@@ -535,18 +540,31 @@ export class Room extends DurableObject {
     return this.ctx.getWebSockets().some((s) => s !== except && s.readyState === 1 && s.deserializeAttachment()?.owner);
   }
 
+  /** L'écran télé qui joue la musique : celui du créateur s'il y en a un, sinon le premier connecté. Un seul, pour éviter l'écho. */
+  speaker(except) {
+    if (!onScreen(this.game)) return null;
+    let best = null;
+    for (const ws of this.ctx.getWebSockets()) {
+      const who = ws.deserializeAttachment();
+      if (ws === except || ws.readyState !== 1 || who?.role !== 'tv') continue;
+      if (!best || (who.owner !== best.who.owner ? who.owner : (who.since || 0) < (best.who.since || 0))) best = { ws, who };
+    }
+    return best?.ws || null;
+  }
+
   online(except) {
     return this.ctx.getWebSockets().filter((ws) => ws !== except && ws.readyState === 1).map((ws) => ws.deserializeAttachment()?.playerId).filter(Boolean);
   }
 
-  send(ws, online = this.online()) {
+  send(ws, online = this.online(), speaker = this.speaker()) {
     try {
-      ws.send(JSON.stringify({ t: 'state', now: Date.now(), state: view(this.game, ws.deserializeAttachment(), online) }));
+      ws.send(JSON.stringify({ t: 'state', now: Date.now(), state: view(this.game, { ...ws.deserializeAttachment(), speaker: ws === speaker, screen: !!speaker }, online) }));
     } catch { /* connexion déjà fermée */ }
   }
 
   broadcast(except) {
     const online = [...new Set(this.online(except))];
-    for (const ws of this.ctx.getWebSockets()) if (ws !== except) this.send(ws, online);
+    const speaker = this.speaker(except);
+    for (const ws of this.ctx.getWebSockets()) if (ws !== except) this.send(ws, online, speaker);
   }
 }

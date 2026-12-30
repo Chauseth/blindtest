@@ -1,4 +1,4 @@
-import { Report, Round, Stepper, SoundCheck, Gone, Invite, Leave, Offline, Podium, html, ranking, useEffect, useGameSounds, useRoom, useState, useYouTube } from './ui.js';
+import { TvLost, TvSetup, TvVolume, Report, Round, Stepper, SoundCheck, Gone, Invite, Leave, Offline, Podium, html, ranking, useEffect, useGameSounds, useRoom, useState, useYouTube } from './ui.js';
 import { AddLinks } from './lists.js';
 import { remember } from './home.js';
 import { ChangeThemes } from './themes.js';
@@ -12,8 +12,8 @@ export function Host({ code }) {
   const { state, send, now, online, gone, error } = room;
   const [volume, setVolume] = useState(80);
   const [delay, setDelay] = useState(soundDelay());
-  const yt = useYouTube(state, now, { volume, delay, send });
-  useGameSounds(state?.last);
+  const yt = useYouTube(state, now, { volume, delay, send, quiet: state?.sound === 'tv' });
+  useGameSounds(state?.sound === 'tv' ? null : state?.last);
   useEffect(keepAwake, []);
   useEffect(() => { remember(code, `/animer/${code}`); }, []);
 
@@ -46,7 +46,7 @@ export function Host({ code }) {
         <div class="slot">
         <${Round} state=${state} />
         ${state.phase === 'lobby' && html`<${SoundCheck} />${state.sound === 'phones' && html`<${HeadsetTest} delay=${delay} setDelay=${setDelay} />`}`}
-        ${state.phase === 'lobby' && html`<${Invite} code=${code} />
+        ${state.phase === 'lobby' && html`${state.sound === 'tv' && html`<${TvSetup} state=${state} />`}<${Invite} code=${code} />
           <button class="btn main wide" disabled=${!state.players.some((p) => p.online)} onClick=${() => send({ t: 'start' })}>${state.players.length ? 'Commencer la partie' : 'En attente des joueurs…'}</button>
           <div class="controls"><${ChangeThemes} state=${state} send=${send} /></div>
           <${Settings} state=${state} send=${send} />`}
@@ -76,7 +76,8 @@ function Settings({ state, send }) {
   </section>`;
 }
 
-const SoundSwitch = ({ state, send }) => html`<label class="check"><input type="checkbox" checked=${state.sound === 'phones'} onChange=${(e) => send({ t: 'sound', sound: e.target.checked ? 'phones' : 'main' })} /> Jouer aussi la musique sur les téléphones des joueurs</label>`;
+const SoundSwitch = ({ state, send }) => html`<label class="field"><span>D’où sort la musique ?</span><select value=${state.sound} onChange=${(e) => send({ t: 'sound', sound: e.target.value })}>
+  <option value="main">De cet appareil</option><option value="tv">De la télé</option><option value="phones">D’ici et des téléphones des joueurs</option></select></label>`;
 
 function Judge({ state, send }) {
   const { buzz, points, found, track } = state;
@@ -119,6 +120,7 @@ function Deck({ state, send, yt, volume, setVolume, live }) {
         <input class="edit" aria-label="Artiste" placeholder="Artiste" key=${`a${state.idx}${track.artist}`} defaultValue=${track.artist} onChange=${(e) => send({ t: 'editTrack', idx: state.idx, title: track.title, artist: e.target.value })} />
         <p class="found">${found.title && html`<span class="tag ok">Titre : ${found.title}</span>`}${found.artist && html`<span class="tag ok">Artiste : ${found.artist}</span>`}${blocked && html`<span class="tag">${blocked.name} : bloqué</span>`}</p>`
         : html`<h2>Aucun morceau</h2><p>Colle un lien YouTube ci-dessous pour lancer la musique.</p>`}
+      ${live && html`<${TvLost} state=${state} />`}
       ${yt.blocked && html`<p class="alert">Le navigateur bloque le son : clique une fois sur la vidéo.</p>`}
       ${yt.bad && html`<p class="alert">Cette vidéo ne peut pas être lue ici. Passe au morceau suivant.</p>`}
       ${yt.offline && html`<p class="alert">YouTube ne se charge pas. Vérifie le réseau ou le bloqueur de pub, puis recharge la page.</p>`}
@@ -132,7 +134,7 @@ function Deck({ state, send, yt, volume, setVolume, live }) {
         <button class="btn" disabled=${phase === 'buzzed'} onClick=${() => send({ t: 'seek', pos: track.start })}>Revenir au début</button>
         ${phase !== 'reveal' && html`<button class="btn" onClick=${() => send({ t: 'reveal' })}>Révéler la réponse</button>`}
         <button class=${`btn ${phase === 'reveal' ? 'main' : ''}`} disabled=${phase === 'buzzed' || state.idx >= state.total - 1} onClick=${() => send({ t: 'next' })}>Morceau suivant</button>
-        <label class="volume">Volume <input type="range" min="0" max="100" value=${volume} onInput=${(e) => setVolume(+e.target.value)} /></label>
+        ${state.sound === 'tv' ? html`<${TvVolume} state=${state} send=${send} />` : html`<label class="volume">Volume <input type="range" min="0" max="100" value=${volume} onInput=${(e) => setVolume(+e.target.value)} /></label>`}
       </div>
     </div>`}
   </section>`;

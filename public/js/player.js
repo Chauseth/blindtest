@@ -1,4 +1,4 @@
-import { Ballot, Intro, Leave, Upcoming, Report, Round, SoundCheck, Answer, AutoControls, Disc, Gone, Link, Offline, Podium, Scores, Timer, html, joinUrl, Copy, ranking, useEffect, useLast, useNow, useRef, useRoom, useState, useYouTube } from './ui.js';
+import { Ballot, Intro, Leave, Upcoming, Report, Round, SoundCheck, Answer, AutoControls, Disc, Gone, Link, Offline, Podium, Scores, Timer, TvSetup, html, joinUrl, Copy, ranking, useEffect, useLast, useNow, useRef, useRoom, useState, useYouTube } from './ui.js';
 import { HeadsetTest, MySound, SoundProof } from './synchro.js';
 import { closeMic, BuzzButton, BuzzGame, Targets, MicReady, Result, VoiceSetup, usePress, useResult } from './buzz.js';
 import { remember } from './home.js';
@@ -97,7 +97,8 @@ function Lobby({ state, send, code }) {
     ${state.teams.length > 0 ? html`<${PickTeam} state=${state} send=${send} />`
       : html`<h2 class="lead">Tu es dans la partie !</h2><p class="with">${state.players.map((p) => p.name + (p.online ? '' : ' (hors ligne)')).join(', ')}</p>`}
     ${(state.plan?.length ? state.plan.some((r) => r.answer === 'buzz') : state.format === 'buzz') && html`<${VoiceSetup} />`}
-    ${state.owner && state.mode === 'auto' ? html`<div class="controls"><${Copy} text=${joinUrl(code)}>Inviter avec le code ${code}<//><${Link} to=${`/ecran/${code}`} class="btn">Afficher sur une télé<//></div>`
+    ${state.owner && state.mode === 'auto' ? html`<div class="controls"><${Copy} text=${joinUrl(code)}>Inviter avec le code ${code}<//></div>
+      <${TvSetup} state=${state}><${Link} to=${`/ecran/${code}`} class="textlink">Utiliser plutôt cet appareil comme écran<//><//>`
       : html`<p class="wait">${state.mode === 'auto' ? 'Le créateur lancera la partie. Les joueurs sans équipe seront répartis automatiquement.' : 'La partie va bientôt commencer. Garde cette page ouverte.'}</p>`}`;
 }
 
