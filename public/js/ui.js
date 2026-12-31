@@ -435,7 +435,7 @@ export function AutoControls({ state, send, volume }) {
   const { phase, owner } = state;
   const review = phase === 'reveal' && html`${state.last?.kind === 'skip' && html`<p class="wait" role="status">Morceau passé par vote.</p>`}<${Review} state=${state} send=${send} />`;
   const skip = phase === 'playing' && !state.paused && state.skip && html`<${Skip} key=${state.idx} state=${state} send=${send} />`;
-  if (!owner) return html`${review}${skip && html`<div class="controls">${skip}</div>`}${phase === 'reveal' && state.paused && !state.contested && html`<p class="wait" role="status">En pause, le créateur relancera la partie.</p>`}`;
+  if (!owner) return html`${review}${skip && html`<div class="controls">${skip}</div>`}${phase === 'reveal' && state.paused && !state.contested && html`<p class="wait" role="status">En pause, le créateur relancera la partie.</p>`}${state.stay && !state.paused && html`<p class="wait" role="status">La vidéo continue, le créateur passera au morceau suivant.</p>`}`;
   const act = (t) => () => send({ t });
   const sound = owner && html`<label class="check"><input type="checkbox" checked=${state.sound === 'phones'} onChange=${(e) => send({ t: 'sound', sound: e.target.checked ? 'phones' : 'main' })} /> Jouer la musique sur les téléphones</label><${TvVolume} state=${state} send=${send} label=${volume} />`;
   if (phase === 'lobby') {
@@ -454,7 +454,8 @@ export function AutoControls({ state, send, volume }) {
     ${(phase === 'playing' || (phase === 'reveal' && !pending)) && (state.paused
       ? html`<button class="btn main" onClick=${act('play')}>Reprendre</button>`
       : html`<button class="btn" onClick=${act('pause')}>Pause</button>`)}
-    ${phase === 'reveal' && !pending && html`<button class="btn" onClick=${act('next')}>Morceau suivant</button>`}
+    ${phase === 'reveal' && !pending && !state.stay && html`<button class="btn" onClick=${() => send({ t: 'stay', idx: state.idx })}>Laisser tourner la vidéo</button>`}
+    ${phase === 'reveal' && !pending && html`<button class=${`btn ${state.stay && !state.paused ? 'main' : ''}`} onClick=${act('next')}>Morceau suivant</button>`}
     ${skip}
     ${owner && html`<button class="btn quiet" onClick=${() => confirm('Terminer la partie maintenant ?') && send({ t: 'finish' })}>Terminer</button>`}
   </div>${sound}`;

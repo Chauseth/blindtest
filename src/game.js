@@ -332,6 +332,7 @@ function goTo(state, idx, now) {
   state.ready = [];
   state.starts = [];
   state.left = null;
+  state.stay = false;
   release(state);
   const { start: pos, end } = state.tracks[idx];
   state.clipDuration = Math.min(round?.rule === 'sprint' ? 10 : state.duration, end ? end - pos : Infinity);
@@ -445,6 +446,7 @@ function finish(state) {
   release(state);
   state.phase = 'finished';
   state.left = null;
+  state.stay = false;
   unblock(state);
   state.play = { pos: 0, at: null };
   state.endsAt = null;
@@ -688,7 +690,7 @@ export function ownerAction(state, msg, now, online = []) {
       }
       if (claim?.status === 'pending') claim.status = changed ? 'accepted' : 'rejected';
       // Une pause demandée par le créateur tient jusqu'à ce qu'il reprenne.
-      if (state.left === null && !contested(state)) state.endsAt = now + REVEAL;
+      if (state.left === null && !state.stay && !contested(state)) state.endsAt = now + REVEAL;
       return true;
     }
     case 'start': {
@@ -715,6 +717,11 @@ export function ownerAction(state, msg, now, online = []) {
       finish(state);
       return true;
     case 'play':
+      if (auto && state.phase === 'reveal' && state.stay) {
+        if (state.play.at !== null || contested(state)) return false;
+        state.play.at = soon(state, now);
+        return true;
+      }
       if (auto && state.phase === 'reveal') {
         if (state.endsAt !== null || contested(state)) return false;
         state.endsAt = now + (state.left ?? REVEAL);
@@ -735,6 +742,11 @@ export function ownerAction(state, msg, now, online = []) {
       scheduleClip(state);
       return true;
     case 'pause':
+      if (auto && state.phase === 'reveal' && state.stay) {
+        if (state.play.at === null) return false;
+        pause(state, now);
+        return true;
+      }
       if (auto && state.phase === 'reveal') {
         if (state.endsAt === null || now >= state.endsAt) return false;
         state.left = Math.max(1000, state.endsAt - now);
@@ -750,6 +762,15 @@ export function ownerAction(state, msg, now, online = []) {
       }
       pause(state, now);
       scheduleClip(state);
+      return true;
+    case 'stay':
+      // Laisser tourner la vidéo après la réponse, même au-delà de la fin de l'extrait : plus d'échéance, on attend « next ».
+      if (!auto || state.phase !== 'reveal' || msg.idx !== state.idx || state.stay || contested(state)
+        || (state.endsAt !== null && now >= state.endsAt)) return false;
+      state.stay = true;
+      state.endsAt = null;
+      state.left = null;
+      if (state.play.at === null) state.play.at = soon(state, now);
       return true;
     case 'seek':
       if (auto || !state.tracks[state.idx]) return false;
@@ -940,7 +961,8 @@ export function view(state, { role, owner = false, playerId = null, speaker = fa
     startsAt: state.phase === 'playing' ? state.play.at : null,
     endsAt: state.endsAt,
     paused: state.left !== null || (state.phase === 'playing' && state.play.at === null)
-      || (state.mode === 'auto' && revealed && state.endsAt === null),
+      || (state.mode === 'auto' && revealed && state.endsAt === null && !(state.stay && state.play.at !== null)),
+    stay: (revealed && state.stay) || undefined,
     left: state.left,
     // Avec un animateur, l'extrait n'a une durée que si sa fin a été réglée.
     clip: state.mode === 'host' && track?.end ? {
