@@ -237,6 +237,14 @@ async function auto() {
   await waitText(ana, 'dont 1 pour la rapidité');
   await waitText(screen, title);
   await screen.shot('auto-reponse');
+  await screen.button('Laisser tourner la vidéo').click();
+  await waitText(ana, 'La vidéo continue');
+  await screen.waitForTimeout(10000);
+  await waitText(screen, 'Morceau 1 sur 4');
+  assert.equal(await screen.evaluate(() => window.yt.state), 1, 'la vidéo tourne encore');
+  await screen.shot('auto-video-continue');
+  await ana.shot('auto-video-continue-joueur');
+  await screen.button('Morceau suivant').click();
   await waitText(screen, 'Morceau 2 sur 4');
   await screen.locator('.timer').waitFor();
   await screen.button('Pause').click();

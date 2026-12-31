@@ -463,6 +463,39 @@ test('pause et contestation ne se gênent pas, et un départ général se repren
   assert.ok(g.endsAt > 20000);
 });
 
+test('laisser tourner la vidéo après la réponse, jusqu’à « morceau suivant »', () => {
+  for (const answer of ['free', 'buzz']) {
+    const { g, a, own, act, skip } = setup({ mode: 'auto', answer, tracks: [{ ...TRACKS[0], end: 40 }, TRACKS[1]] });
+    const seen = () => { const v = view(g, { role: 'player', playerId: a.id }); return [v.paused, v.stay]; };
+    own({ t: 'start' }, 0);
+    if (answer === 'free') act(a, { t: 'answer', idx: 0, text: 'ma réponse' }, 5000);
+    assert.equal(own({ t: 'stay', idx: 0 }, 5500), false, 'pas avant la réponse');
+    skip(6000);
+    const { pos } = g.play;
+    assert.equal(own({ t: 'stay', idx: 1 }, 7000), false, 'un autre morceau');
+    assert.ok(own({ t: 'stay', idx: 0 }, 7000));
+    assert.equal(own({ t: 'stay', idx: 0 }, 7001), false, 'double clic');
+    assert.deepEqual([g.endsAt, g.play, seen()], [null, { pos, at: 7000 }, [false, true]], 'l’extrait reprend là où il s’est arrêté');
+    assert.equal(tick(g, 900000), false, 'rien ne passe tout seul');
+    if (answer === 'free') {
+      assert.ok(act(a, { t: 'claim', idx: 0, n: 0 }, 900000));
+      assert.equal(own({ t: 'next' }, 900001), false, 'la contestation d’abord');
+      own({ t: 'review', idx: 0, n: 0, parts: [] }, 900002);
+      assert.deepEqual([g.endsAt, g.play.at], [null, 7000], 'la contestation ne relance pas le chrono');
+    }
+    assert.ok(own({ t: 'pause' }, 907000));
+    assert.deepEqual([g.play, seen()], [{ pos: pos + 900, at: null }, [true, true]]);
+    assert.ok(own({ t: 'play' }, 910000));
+    assert.deepEqual([g.play.at, g.endsAt], [910000, null]);
+    assert.ok(own({ t: 'next' }, 920000));
+    skip(926000);
+    assert.equal(g.endsAt, 926000 + REVEAL, 'le choix ne vaut que pour ce morceau');
+    own({ t: 'pause' }, 927000);
+    assert.ok(own({ t: 'stay', idx: 1 }, 930000), 'possible depuis la pause');
+    assert.deepEqual([g.left, seen()], [null, [false, true]]);
+  }
+});
+
 test('le thème de la partie est rappelé à tous, sans désigner celui du morceau en cours', () => {
   const tracks = [{ videoId: 'aaaaaaaaaaa', title: 'Un', sourceId: 'x' }];
   const g = createGame({ code: 'BCDF', ownerToken: 'o', mode: 'host', tracks, themes: ['Années 80', 'Rock'] });
